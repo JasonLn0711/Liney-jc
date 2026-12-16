@@ -73,6 +73,11 @@ try {
       lastMessageTime: messages.at(-1).createdTime,
       preview: messages.at(-1).text,
     };
+    const actions=location.search.includes("actions");
+    const friends=["Avery","Blair","Casey","Dana","Emil","Finn","Gina","Bot"].map((name,i)=>({
+      ...chat,id:"user"+i,name,lastMessageTime:chat.lastMessageTime-i*60000-60000,
+      isOfficialAccount:i===7,avatarUrl:i===6?undefined:"https://stickershop.line-scdn.net/avatar/"+i,
+    }));
     window.calls = [];
     window.lineyDesktop = {
       start: async () => true,
@@ -108,7 +113,10 @@ try {
           case "profile.get":
             return { displayName: "Test" };
           case "chats.list":
-            return [chat];
+            return actions ? [chat,...friends] : [chat];
+          case "friends.list":return actions ? [chat,...friends] : [];
+          case "message.forward":return {results:p.targets.map(t=>({chatId:t.chatId,ok:true}))};
+          case "forward.frequent":return ["user4","user2","user3","user5","user1"];
           case "messages.list":
           case "message.list":
             return messages;
@@ -306,6 +314,91 @@ try {
     assert.deepEqual(await effects(),[]);
     await page.setViewportSize({width:1120,height:780});
   }
+  await page.goto(server.resolvedUrls.local[0]+"?actions");
+  await page.locator(".chat-item").first().click();
+  const input=page.locator(".conversation-composer textarea");
+  await input.focus();
+  const title=page.locator(".conversation-title-row h2");
+  const roomIs=async name=>{await title.filter({hasText:name}).waitFor({timeout:2000});};
+  await page.waitForTimeout(550);
+  const initial=await effects();
+  await input.press("ArrowUp");
+  assert.equal(await title.innerText(),"讀書會");
+  await input.press("ArrowDown");
+  await roomIs("Avery");
+  assert(await input.evaluate(el=>el===document.activeElement));
+  await input.press("ArrowDown");
+  await roomIs("Blair");
+  await input.press("ArrowUp");
+  await roomIs("Avery");
+  for(const text of [" ","draft","第一行\n第二行"]){
+    await input.fill(text);
+    await input.press("ArrowDown");
+    assert.equal(await input.inputValue(),text);
+  }
+  await input.fill("");
+  await input.press("Shift+ArrowDown");
+  await input.dispatchEvent("keydown",{key:"ArrowDown",isComposing:true});
+  await input.dispatchEvent("keydown",{key:"ArrowDown",repeat:true});
+  await page.waitForTimeout(500);
+  await roomIs("Avery");
+  assert.deepEqual(await effects(),initial);
+  const tools=page.locator(".message-tools").filter({has:page.locator(".forward-action")}).last();
+  await tools.locator("..").hover();
+  const callout=tools.locator(".forward-action");
+  assert.equal(await callout.innerText(),"轉傳");
+  assert.equal(await tools.locator(".reply-action").innerText(),"回覆");
+  await callout.locator("svg.lucide-share-2").waitFor();
+  await page.waitForFunction(()=>[...document.querySelectorAll(".message-tools")].some(el=>getComputedStyle(el).opacity==="1"));
+  if(process.env.PREVIEW_CAPTURE)await page.screenshot({path:process.env.PREVIEW_CAPTURE+".actions.png"});
+  await callout.click();
+  const quick=page.locator(".forward-recent button");
+  await quick.first().waitFor();
+  assert.deepEqual(await quick.locator("strong").allTextContents(),["Emil","Casey","Dana","Finn","Blair"]);
+  const ids=await page.evaluate(()=>window.calls.find(c=>c.method==="forward.frequent").p.ids);
+  assert(!ids.includes("user0")&&!ids.includes("user7"));
+  await quick.first().click();
+  await page.locator(".forward-selected img").first().evaluate(el=>el.decode());
+  await page.locator(".forward-search input").fill("Gina");
+  assert.equal(await quick.count(),0);
+  const row=page.locator(".forward-row");
+  await row.locator(".avatar").waitFor();
+  await row.click();
+  assert.equal(await page.locator(".forward-selected button").count(),2);
+  await page.locator(".forward-search input").fill("");
+  await page.locator(".forward-selected button").last().click();
+  assert.equal(await quick.first().getAttribute("aria-pressed"),"true");
+  if(process.env.PREVIEW_CAPTURE)await page.screenshot({path:process.env.PREVIEW_CAPTURE+".forward.png"});
+  await page.locator(".forward-selected button").first().click();
+  assert(await page.locator(".forward-footer .primary-button").isDisabled());
+  await page.keyboard.press("Escape");
+  await page.locator(".forward-modal").waitFor({state:"hidden"});
+  assert(!await page.evaluate(()=>window.calls.some(c=>c.method==="message.forward")));
+  await tools.locator("..").hover();
+  await callout.click();
+  await page.locator(".forward-row[aria-label='Gina']").click();
+  await quick.first().click();
+  await page.locator(".forward-footer .primary-button").click();
+  await page.locator(".forward-results").waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c.method==="message.forward").map(c=>c.p.targets)),
+    [[{chatId:"user6",kind:"dm"},{chatId:"user4",kind:"dm"}]]);
+  await page.keyboard.press("Escape");
+  await page.locator(".forward-modal").waitFor({state:"hidden"});
+  await page.locator(".chat-list-panel .search-box input").fill("e");
+  await input.press("ArrowDown");
+  await roomIs("Casey");
+  await input.press("ArrowDown");
+  await roomIs("Emil");
+  await input.press("ArrowDown");
+  await roomIs("Emil");
+  await input.press("ArrowUp");
+  await roomIs("Casey");
+  await tools.locator("..").hover();
+  await tools.locator(".reply-action").click();
+  await input.press("ArrowUp");
+  await roomIs("Casey");
+  await page.locator(".reply-composer-bar").waitFor();
+  assert.deepEqual(await effects(),initial);
   assert.deepEqual(errors, []);
   console.log("Preview, copy, large type, review, Escape and explicit receipt passed");
 } finally {
