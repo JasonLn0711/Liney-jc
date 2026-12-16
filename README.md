@@ -1,3 +1,42 @@
+# Liney JC development fork
+
+JasonLn0711 maintains this private development build based on [Cytech Team's Liney](https://github.com/Cytech-Team/Liney).
+The original [TLL-1.1 license](LICENSE) and contributor notices apply.
+Liney JC is a private Ubuntu preview. The title bar and Settings → About show the JC version and its package build. Read the [Phase 3 migration and recovery guide](docs/JC-PHASE-3.md) before opening an existing profile. The upgraded archive needs its original system keyring. The [component review](docs/JC-PHASE-3-supply-chain.md) covers the remaining LINEJS and native helper checks.
+The [Phase 2 results](docs/JC-PHASE-2.md) and [Phase 1 isolation guide](docs/JC-PHASE-1.md) document earlier builds.
+The badges, website and release links below refer to upstream Liney. JC builds use manual updates.
+
+## JC versions
+
+**Daily preview · v1.7.0** runs on this Ubuntu installation and at startup. **Stable fallback · v1.4.0** remains installed. Both use the same encrypted Preview profile. Quit the running version before switching. The fallback does not capture new local history.
+
+| Version | Build | What changed | What you can do |
+| --- | --- | --- | --- |
+| **v1.7.0** | `1.3.25-jc.9` | [Media previews](docs/JC-AUTOMATION.md#preview-media) show LINE emoji, stickers, photos and video. A gray eye opens the preview. | Enlarge photos or play videos on demand. Labels follow English, Traditional Chinese or Thai. Messages keep their original wording. |
+| v1.6.0 | `1.3.25-jc.8` | [Local history](docs/JC-AUTOMATION.md#local-history) can retain incoming messages and available attachments. | Open a saved original beside a recall notice or search earlier versions. Agents cannot access this archive. |
+| v1.5.0 | `1.3.25-jc.7` | [Unread preview and local automation](docs/JC-AUTOMATION.md#agent-preview) added room permissions, CLI, SDK, MCP and background startup. | Read and copy cached messages, mark them read explicitly and review agent drafts before sending. |
+| **v1.4.0** | `1.3.25-jc.6` | Added Unsend, color-coded Reply and Forward, 24-hour times and [chat export](#jc-message-actions). | Confirm an unsend, delete only your copy under More, or download a text transcript. |
+| v1.3.0 | `1.3.25-jc.5` | Moved [message actions](#jc-message-actions) to hover and displayed reactions as emoji. | Choose Reply and start typing immediately. |
+| v1.2.1 | `1.3.25-jc.4` | Fixed untranslated labels and errors in the [English interface](src/lib/i18n.tsx). | Read affected prompts and error messages in English. |
+| v1.2.0 | `1.3.25-jc.3` | [Encrypted chat storage](docs/JC-PHASE-3.md) extended protection to the database and cached media. | Reopen saved history with the original keyring. Keep it available when migrating. |
+| v1.1.0 | `1.3.25-jc.2` | [Session protection](docs/JC-PHASE-2.md) added GNOME Keyring and desktop privacy controls. | Sign out separately from deleting local data. |
+| v1.0.0 | `1.3.25-jc.1` | [Application isolation](docs/JC-PHASE-1.md) introduced a separate launcher, identity and profile. | Run JC alongside upstream Liney with separate settings and data. |
+
+The [release ledger](electron/jc-releases.json) dates v1.0.0 through v1.4.0 to December 15, 2026 and v1.5.0 through v1.7.0 to December 16. The first four entries were reconstructed from the phase records and English UI fix. These are local builds based on upstream Liney 1.3.25 (`fda5aa5`). The version labels do not imply Git tags or separate historical source snapshots.
+
+### Maintaining the version table
+
+Run `npm run jc:version` to verify the ledger and package files. For a new build, run `npm run jc:version -- minor "Add message search filters"` once with the actual change and release level. Use `patch` for fixes, `minor` for compatible features and `major` for breaking changes. Add the newest row above, link the evidence and update the daily and fallback labels when deployments change. The command updates the ledger and package files only.
+
+### JC message actions
+
+Hover over a message for reactions, blue Reply, and green Forward when available. Your sent messages also show a red Unsend button with confirmation. Delete for me remains a text option in the More menu. Message times use the local 24-hour clock (HH:mm). Reply focuses the composer. The reaction picker and counts use emoji.
+
+Use **Download chat history** in the conversation header to save an unencrypted UTF-8 text file. The export follows the history available to the current session, oldest first. LINE may no longer provide earlier messages. Attachments are represented by labels and filenames. The desktop file limit is 50 MB. Choose a private destination.
+
+Run `npm run electron:web` and `sh scripts/jc-chat-bench.sh . --actions` to check the interactions in a disposable Electron window with simulated chats.
+
+
 <div align="center">
 
 > **Disclaimer:** Liney uses **LINEJS**, an unofficial implementation of LINE's protocol. It is not an official LINE client or protocol implementation. Compatibility may be incomplete or unstable, and experimental features are not guaranteed to work.
@@ -100,10 +139,9 @@ LINEJS adapter. See <a href="docs/ARCHITECTURE.md">docs/ARCHITECTURE.md</a>.</su
 - Email/password login includes LINE's device-verification PIN flow when the
   service requests one; Liney clears the password from the UI immediately and
   never stores it in localStorage, the session file, or the credential wallet.
-- Secret Service or KWallet storage for persistent credentials.
-- Session-only fallback when a wallet is unavailable; refresh credentials are
-  not written to plaintext files in that mode.
-- SQLite message history with WAL mode, foreign keys, indexes, deduplication,
+- Separate JC Secret Service keys protect the saved session and the local archive.
+- If the keyring is unavailable, unlock and retry or explicitly choose an isolated temporary profile.
+- Encrypted SQLite message history with WAL mode, foreign keys, indexes, deduplication,
   per-room sync state, and explicit local history clearing.
 - Full synchronization of profile data, friends, Talk, OpenChat, unread,
   pinned/favorite state, and recent history where the current LINEJS path
@@ -152,30 +190,32 @@ Data directories are separated by release channel so two builds never rotate
 the same LINE token:
 
 ```text
-~/.local/share/liney                    # stable packages
-~/.local/share/liney-electron-preview   # preview packages
-~/.local/share/liney-electron-dev       # unpackaged development runs
+~/.local/share/liney-jc                    # stable packages
+~/.local/share/liney-jc-preview   # preview packages
+~/.local/share/liney-jc-dev       # unpackaged development runs
 ```
 
 The engine creates the directory with mode `0700` and private files with mode
 `0600`, uses atomic replacement for JSON state, and starts with a restrictive
-umask. The database and session state do not intentionally contain refresh
-credentials when the wallet path is available. A wallet-unavailable login is
-session-only and does not persist the token to disk.
+umask. JC keeps the AES-256-GCM session key in the desktop keyring. The
+encrypted session in `session-v2.enc` includes the login tokens and LINEJS
+key material. A separate key protects SQLite history and cached media.
+The unlocked process can read this content. Protect the desktop, exports
+and backups. Keep a recoverable copy of the matching keyring.
 
-The following legacy files are migrated or quarantined when found:
+JC imports its own older `auth.json`, `linejs-session.json` and encrypted
+fallback only after the keyring becomes available. A verified encrypted
+replacement must exist before cleanup. Keep the original Liney profile
+separate. Never move its files into a JC directory.
 
-```text
-auth.json
-linejs-session.json
-```
+Signing out clears the saved session and its key. It keeps the encrypted
+local history and its separate key. Clearing history removes this account's local messages, pending
+sends and the shared media cache. Full reset applies to all accounts in the
+selected channel. Files saved elsewhere and LINE server history are outside
+these operations. Read [recovery and limitations](docs/JC-PHASE-3.md#storage-and-recovery)
+before choosing a destructive operation.
 
-`history.clear` is separate from logout. Clearing local history removes local
-messages, outbox records, and media cache; it does not delete messages from
-LINE. Logout clears local session and wallet credentials but is not a history
-wipe.
-
-For isolated development or testing, set `LINEY_DATA_DIR` to a private
+For isolated development or testing, set `LINEY_JC_TEST_ROOT` to a private
 directory. Never put `auth.json`, `linejs-session.json`, access tokens, or
 refresh tokens into source control, bug reports, screenshots, or release
 archives.
@@ -228,8 +268,9 @@ rest of Liney continues to work.
 Start the desktop app (React + Electron):
 
 ```sh
-bun install
-bun run doctor          # checks Node, npm, Bun, file and patchelf
+bun install --frozen-lockfile
+bun run electron:helpers
+bun run doctor          # checks the JS and native build prerequisites
 bun run engine:build    # bundle the engine worker
 bun run electron:web    # build the renderer into dist/
 bun run dev             # launch Electron; loads local files, no localhost server
@@ -238,9 +279,8 @@ bun run dev             # launch Electron; loads local files, no localhost serve
 Optional development extras:
 
 ```sh
-bun run electron:helpers   # stage checksum-verified native helpers (x86_64)
 bun run dev:web            # Vite HMR server on http://localhost:5173
-LINEY_ELECTRON_DEV_URL=http://localhost:5173 bun run dev
+LINEY_JC_DEV_URL=http://localhost:5173 bun run dev
 ```
 
 Build distributable packages:
@@ -316,7 +356,8 @@ Run the automated checks from the project root:
 ```sh
 bun test
 bun run lint
-bun run verify:release   # full gate: doctor, website, tests, lint, engine + renderer builds
+bun run verify:release   # doctor, website, tests, lint, engine and renderer builds
+npm run security:verify  # includes an isolated keyring, profile and renderer checks, and audits
 ```
 
 The repository includes unit tests for storage migration, SQLite behavior,
@@ -325,31 +366,8 @@ and the engine RPC contract.
 
 ## Build and release
 
-GitHub Actions builds and publishes Linux x86_64 packages through
-`.github/workflows/release.yml`:
-
-1. A release gate runs the source tests, lint, website build, engine bundle and
-   renderer production build.
-2. AppImage, DEB and RPM are built, then smoke-tested on a virtual display.
-3. A Flatpak bundle is built from the DEB.
-4. Assets are attached to the GitHub Release for a `v*` tag. Exactly
-   `vMAJOR.MINOR.PATCH` is treated as stable; other tags are prereleases.
-
-The workflow currently publishes x86_64 artifacts only. No portable TAR.GZ is
-produced. The Flatpak bundle is a self-hosted download, not a Flathub listing,
-and PKGBUILD files in this repository are not AUR listings. A `liney-bin`
-package exists on the AUR; novesce publishes it on the team's behalf because AUR
-is closed to new account registrations, so its version may lag behind GitHub
-Releases.
-
-Preview and stable builds use separate application identities and data
-directories, so they can be installed side by side. AppImage builds update
-through `electron-updater` and the release feed. DEB and RPM builds download the
-matching release package, verify its SHA-512 against `latest-linux.yml` and
-install it through `pkexec` + the system package manager, then restart into the
-new version. Flatpak updates are handled by Flathub or the software center. The
-updater releases the single-instance lock before restarting, so the new build is
-not discarded by the old process.
+JC uses isolated preview and stable identities. GitHub Actions are disabled for the private fork.
+The [JC update policy](docs/UPDATE_FEED.md) covers all package formats.
 
 Local helpers:
 
