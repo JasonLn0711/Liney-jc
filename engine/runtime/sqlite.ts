@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 /**
  * Runtime-neutral SQLite wrapper for Liney.
  *
@@ -18,7 +19,23 @@ const runtime = typeof process.versions.bun === "string"
 export class Database {
   private readonly driver: Driver;
 
-  constructor(path: string, options: { create?: boolean } = {}) {
+  constructor(path: string, options: { create?: boolean; key?: Buffer } = {}) {
+    if (options.key) {
+      // Both engine/runtime/sqlite.ts and the bundled electron/dist/engine.mjs
+      // are two directories below the application root.
+      const { call } = createRequire(import.meta.url)("../../electron/native/jc-sqlite.node");
+      const handle = call("open", null, path, options.key);
+      this.driver = {
+        query: (sql) => ({
+          all: (...args: unknown[]) => call("all", handle, sql, args),
+          get: (...args: unknown[]) => call("get", handle, sql, args),
+          run: (...args: unknown[]) => call("run", handle, sql, args),
+        }),
+        exec: (sql) => call("exec", handle, sql, []),
+        close: () => call("close", handle, "", []),
+      };
+      return;
+    }
     if (typeof process.versions.bun === "string") {
       this.driver = new (runtime as typeof import("bun:sqlite")).Database(path, options);
     } else {

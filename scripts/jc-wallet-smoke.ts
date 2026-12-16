@@ -1,0 +1,57 @@
+import { openProfile, eraseDataKey } from "../engine/protected-profile";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { LineyKeyring, SecureLineStorage } from "../engine/secure-storage";
+
+const dir = process.env.XDG_RUNTIME_DIR!;
+assert(dir && dir === process.env.HOME && process.env.XDG_DATA_HOME === join(dir, "data"));
+const helper = join(process.cwd(), "electron/native/jc-wallet");
+const namespace = "liney-jc-dev-synthetic-" + process.pid;
+const path = join(dir, "linejs-session.json");
+const open = () => new SecureLineStorage(path, new LineyKeyring(helper, undefined, namespace), dir, namespace);
+const wallet = new LineyKeyring(helper, undefined, namespace);
+const protectedDB = () => openProfile(dir, namespace, wallet);
+const store = open();
+assert.equal(store.persistenceMode, "wallet");
+store.prepareLogin();
+await store.set("refreshToken", "refresh-marker");
+await store.set("group-private", "group-marker");
+store.saveCredential({accessToken:"access-marker"});
+assert(!readFileSync(join(dir, "session-v2.enc"), "utf8").includes("marker"));
+assert.equal(new LineyKeyring(helper, undefined, namespace+"-other").get("session-key"), null);
+const first = protectedDB();
+first.database.upsertChat("default", { id:"abc", kind:"dm", name:"history-marker" });
+first.database.close();
+assert(wallet.get("data-key") && wallet.get("data-key") !== wallet.get("session-key"));
+assert.equal(new LineyKeyring(helper, undefined, namespace+"-other").get("data-key"), null);
+const second = open();
+assert.equal(second.credential?.accessToken,"access-marker");
+assert.equal(second.credential?.refreshToken,"refresh-marker");
+assert.equal(await second.get("group-private"), "group-marker");
+const service = (action:string) => execFileSync("gdbus", [
+  "call","--session","--dest","org.freedesktop.secrets","--object-path","/org/freedesktop/secrets",
+  "--method","org.freedesktop.Secret.Service."+action,"['/org/freedesktop/secrets/collection/login']",
+]);
+service("Lock");
+assert.throws(protectedDB);
+const locked = open();
+assert.equal(locked.persistenceMode,"locked");
+assert.equal(locked.credential,null);
+assert.throws(()=>locked.prepareLogin());
+execFileSync("sh", ["-c", "printf %s synthetic-test-only | gnome-keyring-daemon --replace --unlock --components=secrets >/dev/null"]);
+await Bun.sleep(250);
+locked.retry();
+assert.equal(locked.credential?.accessToken,"access-marker");
+await locked.clear();
+assert(!existsSync(join(dir, "session-v2.enc")));
+assert.equal(open().credential,null);
+assert(wallet.refreshAvailability(true));
+const reopened = protectedDB();
+assert.equal(reopened.database.listChats("default")[0]?.name, "history-marker");
+reopened.database.close();
+eraseDataKey(wallet);
+assert.equal(wallet.get("data-key"), null);
+assert.throws(protectedDB);
+console.log("JC GNOME keyring: isolated write, restart, namespace, lock, unlock, sign-out passed");

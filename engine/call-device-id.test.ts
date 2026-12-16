@@ -11,7 +11,7 @@ describe("call installation device id", () => {
     const second = loadOrCreateCallDeviceId(root);
     expect(first).toBe(second);
     expect(isCallDeviceId(first)).toBe(true);
-    const path = join(root, "liney", "call-device-id");
+    const path = join(root, "call-device-id");
     expect(readFileSync(path, "utf8").trim()).toBe(first);
     expect(statSync(path).mode & 0o777).toBe(0o600);
   });

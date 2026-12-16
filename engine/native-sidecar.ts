@@ -1,3 +1,4 @@
+import { workerData } from "node:worker_threads";
 import { existsSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -9,6 +10,7 @@ function resolveNamedLineySidecar(
 ): string | undefined {
   const candidates: string[] = [];
   const explicit = explicitEnv?.trim();
+  if (workerData?.stateDir) return explicit && existsSync(explicit) ? explicit : undefined;
   if (explicit) candidates.push(explicit);
 
   const addSiblingCandidates = (executable: string | undefined) => {
@@ -26,7 +28,7 @@ function resolveNamedLineySidecar(
     addSiblingCandidates(readlinkSync("/proc/" + process.ppid + "/exe"));
   } catch {}
 
-  candidates.push(join(homedir(), ".local", "lib", "liney", name));
+  candidates.push(join(homedir(), ".local", "lib", "liney-jc", name));
 
   for (const candidate of candidates) {
     if (!candidate || !existsSync(candidate)) continue;
@@ -39,6 +41,7 @@ function resolveNamedLineySidecar(
 export function resolveLineyMediaBinary(): string | undefined {
   const candidates: string[] = [];
   const explicit = process.env.LINEY_MEDIA_BINARY?.trim();
+  if (workerData?.stateDir) return explicit && existsSync(explicit) ? explicit : undefined;
   if (explicit) candidates.push(explicit);
 
   const addSiblingCandidates = (executable: string | undefined) => {
@@ -58,7 +61,7 @@ export function resolveLineyMediaBinary(): string | undefined {
     // /proc may be unavailable in containers or non-Linux development shells.
   }
 
-  candidates.push(join(homedir(), ".local", "lib", "liney", "liney-media"));
+  candidates.push(join(homedir(), ".local", "lib", "liney-jc", "liney-media"));
 
   for (const candidate of candidates) {
     if (!candidate || !existsSync(candidate)) continue;
@@ -72,6 +75,7 @@ export function resolveLineyMediaBinary(): string | undefined {
 export function resolveLineyAudioBinary(): string | undefined {
   const candidates: string[] = [];
   const explicit = process.env.LINEY_AUDIO_BINARY?.trim();
+  if (workerData?.stateDir) return explicit && existsSync(explicit) ? explicit : undefined;
   if (explicit) candidates.push(explicit);
 
   const addSiblingCandidates = (executable: string | undefined) => {
@@ -89,7 +93,7 @@ export function resolveLineyAudioBinary(): string | undefined {
     addSiblingCandidates(readlinkSync("/proc/" + process.ppid + "/exe"));
   } catch {}
 
-  candidates.push(join(homedir(), ".local", "lib", "liney", "liney-audio"));
+  candidates.push(join(homedir(), ".local", "lib", "liney-jc", "liney-audio"));
 
   for (const candidate of candidates) {
     if (!candidate || !existsSync(candidate)) continue;
@@ -103,6 +107,7 @@ export function resolveLineyAudioBinary(): string | undefined {
 export function resolveLineyScreenBinary(): string | undefined {
   const candidates: string[] = [];
   const explicit = process.env.LINEY_SCREEN_BINARY?.trim();
+  if (workerData?.stateDir) return explicit && existsSync(explicit) ? explicit : undefined;
   if (explicit) candidates.push(explicit);
 
   const addSiblingCandidates = (executable: string | undefined) => {
@@ -120,7 +125,7 @@ export function resolveLineyScreenBinary(): string | undefined {
     addSiblingCandidates(readlinkSync("/proc/" + process.ppid + "/exe"));
   } catch {}
 
-  candidates.push(join(homedir(), ".local", "lib", "liney", "liney-screen"));
+  candidates.push(join(homedir(), ".local", "lib", "liney-jc", "liney-screen"));
 
   for (const candidate of candidates) {
     if (!candidate || !existsSync(candidate)) continue;

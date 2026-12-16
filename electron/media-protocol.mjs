@@ -1,7 +1,4 @@
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
 import path from "node:path";
-import { Readable } from "node:stream";
 
 const VIDEO_TOKEN = /^[a-f0-9]{64}$/;
 
@@ -48,7 +45,7 @@ export function videoFilePath(folder, token) {
  * Serves `<stateDir>/video-cache/<token>.mp4` to the sandboxed renderer.
  * The token is an opaque SHA-256 hash; no chat id or local path crosses IPC.
  */
-export async function handleLineyMediaRequest({ request, folder }) {
+export async function handleLineyMediaRequest({ request, read }) {
   let url;
   try {
     url = new URL(request.url);
@@ -58,22 +55,14 @@ export async function handleLineyMediaRequest({ request, folder }) {
   if (url.hostname !== "video") return new Response("Not found", { status: 404 });
 
   const token = url.pathname.replace(/^\/+/, "");
-  const file = videoFilePath(folder, token);
-  if (!file) return new Response("Forbidden", { status: 403 });
-
-  let info;
-  try {
-    info = await stat(file);
-  } catch {
-    return new Response("Not found", { status: 404 });
-  }
-  if (!info.isFile() || info.size <= 0) return new Response("Not found", { status: 404 });
-
-  const size = info.size;
+  if (!isVideoToken(token)) return new Response("Forbidden", { status: 403 });
+  let size;
+  try { size = await read("jc.internal.size", { token }); } catch { /* missing, locked or damaged */ }
+  if (!Number.isSafeInteger(size) || size <= 0) return new Response("Not found", { status: 404 });
   const headers = new Headers({
     "Content-Type": "video/mp4",
     "Accept-Ranges": "bytes",
-    "Cache-Control": "private, max-age=31536000, immutable",
+    "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
   });
 
@@ -95,6 +84,17 @@ export async function handleLineyMediaRequest({ request, folder }) {
   headers.set("Content-Length", String(end - start + 1));
   if (range) headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
 
-  const stream = Readable.toWeb(createReadStream(file, { start, end }));
+  let offset = start;
+  const chunk = 256 * 1024;
+  const stream = new ReadableStream({
+    async pull(controller) {
+      const length = Math.min(chunk - offset % chunk, end - offset + 1);
+      const bytes = await read("jc.internal.range", { token, start: offset, length });
+      if (!(bytes instanceof Uint8Array) || bytes.length !== length) throw new Error("Video unavailable");
+      controller.enqueue(bytes);
+      offset += length;
+      if (offset > end) controller.close();
+    },
+  });
   return new Response(stream, { status: range ? 206 : 200, headers });
 }

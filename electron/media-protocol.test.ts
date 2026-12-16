@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +9,14 @@ import {
   videoFilePath,
 } from "./media-protocol.mjs";
 
+import { ProtectedMedia } from "../engine/protected-media";
+const media = new ProtectedMedia(Buffer.alloc(32, 77));
+function reader(folder: string) {
+  return (method: string, {token, start, length}: {token: string; start?: number; length?: number}) => {
+    const file = join(folder, token + ".mp4");
+    return method === "jc.internal.size" ? media.size(file) : media.bytes(file, start, length);
+  };
+}
 const TOKEN = "a".repeat(64);
 const roots: string[] = [];
 
@@ -52,11 +60,11 @@ describe("liney-media video protocol", () => {
 
   test("streams a cache file with an exact partial response", async () => {
     const root = folder();
-    writeFileSync(join(root, `${TOKEN}.mp4`), new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]));
+    media.write(join(root, `${TOKEN}.mp4`), new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]));
 
     const response = await handleLineyMediaRequest({
       request: fakeRequest(`liney-media://video/${TOKEN}`, { range: "bytes=2-5" }),
-      folder: root,
+      read: reader(root),
     });
 
     expect(response.status).toBe(206);
@@ -70,11 +78,11 @@ describe("liney-media video protocol", () => {
 
   test("streams the whole file and answers HEAD without a body", async () => {
     const root = folder();
-    writeFileSync(join(root, `${TOKEN}.mp4`), new Uint8Array([0, 1, 2, 3, 4]));
+    media.write(join(root, `${TOKEN}.mp4`), new Uint8Array([0, 1, 2, 3, 4]));
 
     const full = await handleLineyMediaRequest({
       request: fakeRequest(`liney-media://video/${TOKEN}`),
-      folder: root,
+      read: reader(root),
     });
     expect(full.status).toBe(200);
     expect(full.headers.get("content-length")).toBe("5");
@@ -83,7 +91,7 @@ describe("liney-media video protocol", () => {
 
     const head = await handleLineyMediaRequest({
       request: fakeRequest(`liney-media://video/${TOKEN}`, {}, "HEAD"),
-      folder: root,
+      read: reader(root),
     });
     expect(head.status).toBe(200);
     expect(head.headers.get("content-length")).toBe("5");
@@ -94,23 +102,23 @@ describe("liney-media video protocol", () => {
     const root = folder();
     const missing = await handleLineyMediaRequest({
       request: fakeRequest(`liney-media://video/${TOKEN}`),
-      folder: root,
+      read: reader(root),
     });
     expect(missing.status).toBe(404);
 
     const forged = await handleLineyMediaRequest({
       request: fakeRequest("liney-media://video/%2e%2e%2fsecret"),
-      folder: root,
+      read: reader(root),
     });
     expect(forged.status).toBe(403);
   });
 
   test("returns 416 for an unsatisfiable range", async () => {
     const root = folder();
-    writeFileSync(join(root, `${TOKEN}.mp4`), new Uint8Array([1, 2, 3]));
+    media.write(join(root, `${TOKEN}.mp4`), new Uint8Array([1, 2, 3]));
     const response = await handleLineyMediaRequest({
       request: fakeRequest(`liney-media://video/${TOKEN}`, { range: "bytes=8-" }),
-      folder: root,
+      read: reader(root),
     });
     expect(response.status).toBe(416);
     expect(response.headers.get("content-range")).toBe("bytes */3");

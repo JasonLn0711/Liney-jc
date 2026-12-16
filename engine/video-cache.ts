@@ -1,16 +1,16 @@
+import { ProtectedMedia } from "./protected-media";
+import { randomBytes } from "node:crypto";
 import { createHash } from "node:crypto";
 import {
-  chmod,
   mkdir,
   readdir,
-  rename,
   rm,
   stat,
   utimes,
-  writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
 import { ensurePrivateDirectory } from "./secure-storage";
+import { lstatSync } from "node:fs";
 
 export const MAX_VIDEO_ENTRY_BYTES = 250 * 1024 * 1024;
 const DEFAULT_MAX_BYTES = 1024 * 1024 * 1024;
@@ -39,11 +39,11 @@ export class LineyVideoCache {
   private readonly maxBytes: number;
   private readonly maxEntries: number;
 
-  constructor(root: string, maxBytes = DEFAULT_MAX_BYTES, maxEntries = DEFAULT_MAX_ENTRIES) {
+  constructor(root: string, maxBytes = DEFAULT_MAX_BYTES, maxEntries = DEFAULT_MAX_ENTRIES, private readonly storage = new ProtectedMedia(randomBytes(32))) {
     this.root = root;
     this.maxBytes = Math.max(1, Math.floor(maxBytes));
     this.maxEntries = Math.max(1, Math.floor(maxEntries));
-    ensurePrivateDirectory(root);
+    if (!lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink()) ensurePrivateDirectory(root);
   }
 
   pathForToken(token: string): string {
@@ -54,14 +54,11 @@ export class LineyVideoCache {
   async get(key: string): Promise<VideoCacheEntry | null> {
     const path = this.pathForToken(videoCacheToken(key));
     try {
-      const info = await stat(path);
-      if (!info.isFile() || info.size <= 0 || info.size > MAX_VIDEO_ENTRY_BYTES) {
-        await rm(path, { force: true });
-        return null;
-      }
+      const size = this.storage.size(path);
+      if (size > MAX_VIDEO_ENTRY_BYTES) return null;
       const now = new Date();
       await utimes(path, now, now).catch(() => undefined);
-      return { path, size: info.size };
+      return { path, size };
     } catch {
       return null;
     }
@@ -73,21 +70,12 @@ export class LineyVideoCache {
     if (size > MAX_VIDEO_ENTRY_BYTES) throw new Error("video is too large to cache");
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     const path = this.pathForToken(videoCacheToken(key));
-    const temp = `${path}.tmp-${process.pid}-${Date.now()}`;
-    try {
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      if (!bytes.byteLength) throw new Error("video is empty");
-      if (bytes.byteLength > MAX_VIDEO_ENTRY_BYTES) throw new Error("video is too large to cache");
-      await writeFile(temp, bytes, { mode: 0o600, flag: "wx" });
-      await chmod(temp, 0o600).catch(() => undefined);
-      await rename(temp, path);
-      await chmod(path, 0o600).catch(() => undefined);
-      await this.trim(path);
-      return { path, size: bytes.byteLength };
-    } catch (error) {
-      await rm(temp, { force: true }).catch(() => undefined);
-      throw error;
-    }
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (!bytes.byteLength) throw new Error("video is empty");
+    if (bytes.byteLength > MAX_VIDEO_ENTRY_BYTES) throw new Error("video is too large to cache");
+    this.storage.write(path, bytes);
+    await this.trim(path);
+    return { path, size: bytes.byteLength };
   }
 
   async remove(key: string): Promise<void> {
@@ -96,7 +84,10 @@ export class LineyVideoCache {
 
   async clear(): Promise<void> {
     let entries: string[] = [];
-    try { entries = await readdir(this.root); } catch { return; }
+    try { entries = await readdir(this.root); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
     await Promise.all(entries.map((entry) => rm(join(this.root, entry), { force: true })));
   }
 

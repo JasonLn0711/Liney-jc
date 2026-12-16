@@ -1,17 +1,16 @@
+import { ProtectedMedia } from "./protected-media";
+import { randomBytes } from "node:crypto";
 import { createHash } from "node:crypto";
 import {
-  chmod,
   mkdir,
   readdir,
-  readFile,
-  rename,
   rm,
   stat,
   utimes,
-  writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
 import { ensurePrivateDirectory } from "./secure-storage";
+import { lstatSync } from "node:fs";
 
 export type DiskMedia = {
   path: string;
@@ -37,22 +36,17 @@ export class LineyMediaCache {
   private readonly maxBytes: number;
   private readonly maxEntries: number;
 
-  constructor(root: string, maxBytes = DEFAULT_MAX_BYTES, maxEntries = DEFAULT_MAX_ENTRIES) {
+  constructor(root: string, maxBytes = DEFAULT_MAX_BYTES, maxEntries = DEFAULT_MAX_ENTRIES, private readonly storage = new ProtectedMedia(randomBytes(32))) {
     this.root = root;
     this.maxBytes = Math.max(MAX_ENTRY_BYTES, maxBytes);
     this.maxEntries = Math.max(1, Math.floor(maxEntries));
-    ensurePrivateDirectory(root);
+    if (!lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink()) ensurePrivateDirectory(root);
   }
 
   async get(key: string, mime = "image/jpeg"): Promise<{ dataUrl: string; path: string; mime: string; size: number; bytes: Uint8Array } | null> {
     const path = this.pathFor(key);
     try {
-      const info = await stat(path);
-      if (!info.isFile() || info.size <= 0 || info.size > MAX_ENTRY_BYTES) {
-        await rm(path, { force: true });
-        return null;
-      }
-      const bytes = new Uint8Array(await readFile(path));
+      const bytes = this.storage.preview(path, MAX_ENTRY_BYTES);
       const now = new Date();
       await utimes(path, now, now).catch(() => undefined);
       return { dataUrl: dataUrl(mime, bytes), path, mime, size: bytes.byteLength, bytes };
@@ -66,25 +60,23 @@ export class LineyMediaCache {
     if (!Number.isFinite(size) || size <= 0 || size > MAX_ENTRY_BYTES) return null;
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     const path = this.pathFor(key);
-    const temp = `${path}.tmp-${process.pid}-${Date.now()}`;
     try {
       const bytes = new Uint8Array(await blob.arrayBuffer());
       if (!bytes.byteLength || bytes.byteLength > MAX_ENTRY_BYTES) return null;
-      await writeFile(temp, bytes, { mode: 0o600, flag: "wx" });
-      await chmod(temp, 0o600).catch(() => undefined);
-      await rename(temp, path);
-      await chmod(path, 0o600).catch(() => undefined);
+      this.storage.write(path, bytes);
       await this.trim(path);
       return { path, mime: blob.type || "image/jpeg", size: bytes.byteLength };
     } catch {
-      await rm(temp, { force: true }).catch(() => undefined);
       return null;
     }
   }
 
   async clear(): Promise<void> {
     let entries: string[] = [];
-    try { entries = await readdir(this.root); } catch { return; }
+    try { entries = await readdir(this.root); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
     await Promise.all(entries.map((entry) => rm(join(this.root, entry), { force: true })));
   }
 
@@ -92,7 +84,7 @@ export class LineyMediaCache {
     await rm(this.pathFor(key), { force: true }).catch(() => undefined);
   }
 
-  private pathFor(key: string): string {
+  pathFor(key: string): string {
     return join(this.root, cacheFileName(key));
   }
 

@@ -1,5 +1,4 @@
 import { BaseStorage, type Storage } from "./linejs/adapter";
-import { resolveLineyMediaBinary } from "./native-sidecar";
 import { spawnSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import {
@@ -8,6 +7,8 @@ import {
   existsSync,
   fsyncSync,
   mkdirSync,
+  lstatSync,
+  rmSync,
   openSync,
   readFileSync,
   renameSync,
@@ -43,7 +44,7 @@ function runNativeKeyring(
 }
 
 export function nativeKeyringSidecarAvailable(
-  binary = resolveLineyMediaBinary(),
+  binary = process.env.LINEY_JC_WALLET_BINARY,
   runner: KeyringRunner = spawnSync,
 ): boolean {
   if (!binary) return false;
@@ -65,7 +66,7 @@ export class LineyKeyring {
   private readonly now: () => number;
 
   constructor(
-    binary = resolveLineyMediaBinary(),
+    binary = process.env.LINEY_JC_WALLET_BINARY,
     runner: KeyringRunner = spawnSync,
     namespace = "",
     now: () => number = () => Date.now(),
@@ -105,11 +106,16 @@ export class LineyKeyring {
       ["--liney-keyring-get", "--kind", this.kind(kind)],
       this.runner,
     );
-    if (!result.ok) return null;
+    if (!result.ok) { this.availableValue = false; return null; }
     try {
       const parsed = JSON.parse(result.stdout) as { available?: unknown; value?: unknown };
-      return parsed.available && typeof parsed.value === "string" ? parsed.value : null;
+      if (!parsed.available || (parsed.value !== null && typeof parsed.value !== "string")) {
+        this.availableValue = false;
+        return null;
+      }
+      return parsed.value as string | null;
     } catch {
+      this.availableValue = false;
       return null;
     }
   }
@@ -142,309 +148,13 @@ export type AuthCredential = {
   expire?: number;
 };
 
-export type CredentialPersistenceMode = "wallet" | "encrypted-file" | "session-only";
+export type CredentialPersistenceMode = "wallet" | "locked" | "session-only";
 
-type EncryptedFallbackEnvelope = {
-  version: 1;
-  algorithm: "aes-256-gcm";
-  nonce: string;
-  tag: string;
-  ciphertext: string;
-};
-
-const FALLBACK_AAD = Buffer.from("liney-credential-fallback-v1", "utf8");
-
-export class LineyEncryptedFallback {
-  readonly vaultPath: string;
-  readonly keyPath: string;
-
-  constructor(dataDir: string, configDir = dataDir, namespace = "") {
-    const suffix = String(namespace ?? "").trim() ? `-${String(namespace).trim()}` : "";
-    this.vaultPath = join(dataDir, `credential-fallback${suffix}.enc`);
-    this.keyPath = join(configDir, `credential-fallback${suffix}.key`);
-    ensurePrivateDirectory(dataDir);
-    ensurePrivateDirectory(configDir);
-    this.hardenExistingFiles();
-  }
-
-  get usable(): boolean {
-    if (existsSync(this.vaultPath) && !existsSync(this.keyPath)) return false;
-    if (existsSync(this.keyPath)) return Boolean(this.readKey(false));
-    return true;
-  }
-
-  get hasSecrets(): boolean {
-    const secrets = this.readSecrets();
-    return Boolean(secrets && Object.keys(secrets).length);
-  }
-
-  get(kind: string): string | null {
-    const secrets = this.readSecrets();
-    if (!secrets) return null;
-    const value = secrets[kind];
-    return typeof value === "string" && value ? value : null;
-  }
-
-  set(kind: string, value: string): boolean {
-    if (!kind || !value) return false;
-    const current = this.readSecrets();
-    if (current === null) return false;
-    const key = this.readKey(true);
-    if (!key) return false;
-    current[kind] = value;
-    return this.writeSecrets(current, key);
-  }
-
-  clear(kind: string): boolean {
-    const current = this.readSecrets();
-    if (current === null) return false;
-    delete current[kind];
-    if (!Object.keys(current).length) {
-      this.clearAll();
-      return true;
-    }
-    const key = this.readKey(false);
-    return Boolean(key && this.writeSecrets(current, key));
-  }
-
-  clearAll(): void {
-    try { unlinkSync(this.vaultPath); } catch {}
-    try { unlinkSync(this.keyPath); } catch {}
-  }
-
-  private hardenExistingFiles(): void {
-    for (const path of [this.vaultPath, this.keyPath]) {
-      if (!existsSync(path)) continue;
-      try { chmodSync(path, 0o600); } catch {}
-    }
-  }
-
-  private readKey(create: boolean): Buffer | null {
-    if (existsSync(this.keyPath)) {
-      try {
-        const raw = readFileSync(this.keyPath, "utf8").trim();
-        const key = Buffer.from(raw, "base64");
-        if (key.length !== 32) return null;
-        try { chmodSync(this.keyPath, 0o600); } catch {}
-        return key;
-      } catch {
-        return null;
-      }
-    }
-
-    if (!create || existsSync(this.vaultPath)) return null;
-
-    const key = randomBytes(32);
-    try {
-      atomicWriteText(this.keyPath, key.toString("base64"), 0o600);
-      return key;
-    } catch {
-      return null;
-    }
-  }
-
-  private readSecrets(): Record<string, string> | null {
-    if (!existsSync(this.vaultPath)) return {};
-    const key = this.readKey(false);
-    if (!key) return null;
-    try {
-      const envelope = JSON.parse(readFileSync(this.vaultPath, "utf8")) as Partial<EncryptedFallbackEnvelope>;
-      if (
-        envelope.version !== 1
-        || envelope.algorithm !== "aes-256-gcm"
-        || typeof envelope.nonce !== "string"
-        || typeof envelope.tag !== "string"
-        || typeof envelope.ciphertext !== "string"
-      ) return null;
-
-      const nonce = Buffer.from(envelope.nonce, "base64");
-      const tag = Buffer.from(envelope.tag, "base64");
-      const ciphertext = Buffer.from(envelope.ciphertext, "base64");
-      if (nonce.length !== 12 || tag.length !== 16) return null;
-
-      const decipher = createDecipheriv("aes-256-gcm", key, nonce);
-      decipher.setAAD(FALLBACK_AAD);
-      decipher.setAuthTag(tag);
-      const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
-      const value = JSON.parse(plaintext);
-      if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-
-      const result: Record<string, string> = {};
-      for (const [kind, secret] of Object.entries(value as Record<string, unknown>)) {
-        if (typeof secret === "string" && secret) result[kind] = secret;
-      }
-      try { chmodSync(this.vaultPath, 0o600); } catch {}
-      return result;
-    } catch {
-      return null;
-    }
-  }
-
-  private writeSecrets(secrets: Record<string, string>, key: Buffer): boolean {
-    try {
-      const nonce = randomBytes(12);
-      const cipher = createCipheriv("aes-256-gcm", key, nonce);
-      cipher.setAAD(FALLBACK_AAD);
-      const ciphertext = Buffer.concat([
-        cipher.update(JSON.stringify(secrets), "utf8"),
-        cipher.final(),
-      ]);
-      const envelope: EncryptedFallbackEnvelope = {
-        version: 1,
-        algorithm: "aes-256-gcm",
-        nonce: nonce.toString("base64"),
-        tag: cipher.getAuthTag().toString("base64"),
-        ciphertext: ciphertext.toString("base64"),
-      };
-      atomicWriteJson(this.vaultPath, envelope, 0o600);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-}
-
-export function readCredentialFromWallet(keyring: LineyKeyring): AuthCredential | null {
-  const raw = keyring.get(CREDENTIAL_KIND);
-  if (!raw) return null;
-  try {
-    const value = JSON.parse(raw) as JsonRecord;
-    if (typeof value.accessToken !== "string" || !value.accessToken.trim()) return null;
-    const refreshToken = keyring.get(REFRESH_KIND);
-    return {
-      accessToken: value.accessToken,
-      ...(typeof refreshToken === "string"
-        ? { refreshToken }
-        : typeof value.refreshToken === "string" ? { refreshToken: value.refreshToken } : {}),
-      ...(typeof value.expire === "number" ? { expire: value.expire } : {}),
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function writeCredentialToWallet(
-  keyring: LineyKeyring,
-  credential: AuthCredential,
-): boolean {
-  // Keep the rotating refresh token in its own Secret Service item. This
-  // avoids copying it into the general credential record and keeps the
-  // storage boundary explicit for future keyring adapters.
-  const payload = JSON.stringify({
-    accessToken: credential.accessToken,
-    ...(credential.expire !== undefined ? { expire: credential.expire } : {}),
-  });
-  if (!keyring.set(CREDENTIAL_KIND, payload)) return false;
-  if (credential.refreshToken && !keyring.set(REFRESH_KIND, credential.refreshToken)) {
-    keyring.clear(CREDENTIAL_KIND);
-    return false;
-  }
-  if (!credential.refreshToken) keyring.clear(REFRESH_KIND);
-  return true;
-}
-
-export function clearCredentialFromWallet(keyring: LineyKeyring): void {
-  keyring.clear(CREDENTIAL_KIND);
-  keyring.clear(REFRESH_KIND);
-}
-
-export function readCredentialFromFallback(fallback: LineyEncryptedFallback): AuthCredential | null {
-  const raw = fallback.get(CREDENTIAL_KIND);
-  if (!raw) return null;
-  try {
-    const value = JSON.parse(raw) as JsonRecord;
-    if (typeof value.accessToken !== "string" || !value.accessToken.trim()) return null;
-    const refreshToken = fallback.get(REFRESH_KIND);
-    return {
-      accessToken: value.accessToken,
-      ...(typeof refreshToken === "string"
-        ? { refreshToken }
-        : typeof value.refreshToken === "string" ? { refreshToken: value.refreshToken } : {}),
-      ...(typeof value.expire === "number" ? { expire: value.expire } : {}),
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function writeCredentialToFallback(
-  fallback: LineyEncryptedFallback,
-  credential: AuthCredential,
-): boolean {
-  const payload = JSON.stringify({
-    accessToken: credential.accessToken,
-    ...(credential.expire !== undefined ? { expire: credential.expire } : {}),
-  });
-  if (!fallback.set(CREDENTIAL_KIND, payload)) return false;
-  if (credential.refreshToken && !fallback.set(REFRESH_KIND, credential.refreshToken)) {
-    fallback.clear(CREDENTIAL_KIND);
-    return false;
-  }
-  if (!credential.refreshToken) fallback.clear(REFRESH_KIND);
-  return true;
-}
-
-export function clearCredentialFromFallback(fallback: LineyEncryptedFallback): void {
-  fallback.clear(CREDENTIAL_KIND);
-  fallback.clear(REFRESH_KIND);
-}
-
-export function migrateFallbackCredentialToWallet(
-  keyring: LineyKeyring,
-  fallback: LineyEncryptedFallback,
-): { credential: AuthCredential | null; migrated: boolean } {
-  const credential = readCredentialFromFallback(fallback);
-  if (!credential) return { credential: null, migrated: false };
-  if (!keyring.available) return { credential, migrated: false };
-  if (!writeCredentialToWallet(keyring, credential)) return { credential, migrated: false };
-
-  const verified = readCredentialFromWallet(keyring);
-  if (!verified || verified.accessToken !== credential.accessToken) {
-    return { credential, migrated: false };
-  }
-  fallback.clearAll();
-  return { credential: verified, migrated: true };
-}
-
-const SECRET_FIELD = /^(refreshToken|accessToken|authToken|idToken|token|access_token|refresh_token)$/i;
-
-function sanitizeStoredValue(value: unknown): { value: unknown; removed: boolean } {
-  if (Array.isArray(value)) {
-    let removed = false;
-    const items = value.map((item) => {
-      const result = sanitizeStoredValue(item);
-      removed ||= result.removed;
-      return result.value;
-    });
-    return { value: items, removed };
-  }
-  if (!value || typeof value !== "object") return { value, removed: false };
-  let removed = false;
-  const output: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    // Tokens must never be put back on disk, even when migrating a session
-    // written by an older Liney build. Apply this recursively because some
-    // LINEJS versions nest auth material in a state object.
-    if (SECRET_FIELD.test(key)) {
-      removed = true;
-      continue;
-    }
-    const result = sanitizeStoredValue(item);
-    removed ||= result.removed;
-    output[key] = result.value;
-  }
-  return { value: output, removed };
-}
-
-function safeSessionData(value: unknown): Record<string, StoredValue> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const sanitized = sanitizeStoredValue(value).value;
-  return sanitized && typeof sanitized === "object" && !Array.isArray(sanitized)
-    ? sanitized as Record<string, StoredValue>
-    : {};
-}
+const MASTER = "session-key";
+const SESSION_AAD = "liney-jc-session-v2";
 
 export function ensurePrivateDirectory(path: string): void {
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("Unsafe profile directory");
   mkdirSync(path, { recursive: true, mode: 0o700 });
   try { chmodSync(path, 0o700); } catch { /* best effort on non-POSIX filesystems */ }
 }
@@ -469,243 +179,221 @@ export function atomicWriteJson(path: string, value: unknown, mode = 0o600): voi
   }
 }
 
-export function atomicWriteText(path: string, value: string, mode = 0o600): void {
-  ensurePrivateDirectory(dirname(path));
-  const temp = path + ".tmp-" + process.pid + "-" + Date.now();
-  const fd = openSync(temp, "wx", mode);
-  try {
-    writeFileSync(fd, value, "utf8");
-    try { fsyncSync(fd); } catch {}
-  } finally {
-    closeSync(fd);
-  }
-  try { chmodSync(temp, mode); } catch {}
-  try {
-    renameSync(temp, path);
-    try { chmodSync(path, mode); } catch {}
-  } catch (error) {
-    try { unlinkSync(temp); } catch {}
-    throw error;
-  }
+
+type Snapshot = { data: Record<string, StoredValue>; credential: AuthCredential | null };
+
+function record(value: unknown): JsonRecord {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid session");
+  return value as JsonRecord;
 }
 
-export function readJsonFile(path: string): JsonRecord | null {
-  if (!existsSync(path)) return null;
-  try {
-    const value = JSON.parse(readFileSync(path, "utf8"));
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? value as JsonRecord
-      : null;
-  } catch {
-    return null;
-  }
+function readPrivate(path: string): string {
+  const stat = lstatSync(path);
+  if (!stat.isFile() || stat.nlink !== 1) throw new Error("Unexpected session file");
+  chmodSync(path, 0o600);
+  return readFileSync(path, "utf8");
 }
 
+function decrypt(path: string, key: Buffer, version: 1 | 2, aad: string): JsonRecord {
+  const box = record(JSON.parse(readPrivate(path)));
+  if (box.version !== version || box.algorithm !== "aes-256-gcm") throw new Error("Invalid session format");
+  const nonce = Buffer.from(String(box.nonce), "base64");
+  const tag = Buffer.from(String(box.tag), "base64");
+  if (nonce.length !== 12 || tag.length !== 16) throw new Error("Invalid session format");
+  const cipher = createDecipheriv("aes-256-gcm", key, nonce);
+  cipher.setAAD(Buffer.from(aad));
+  cipher.setAuthTag(tag);
+  const bytes = Buffer.concat([cipher.update(Buffer.from(String(box.ciphertext), "base64")), cipher.final()]);
+  return record(JSON.parse(bytes.toString("utf8")));
+}
+
+// Phase 1's helper never accepted JC namespaces. Import only JC files; never
+// look up the upstream application's unqualified Secret Service items.
 export class SecureLineStorage extends BaseStorage {
-  private data: Record<string, StoredValue>;
-  private readonly memorySecrets = new Map<string, StoredValue>();
-  private writeLock: Promise<void> = Promise.resolve();
-  private readonly path: string;
-  private readonly keyring: LineyKeyring;
-  private readonly fallback: LineyEncryptedFallback;
-  private memoryRefreshToken?: string;
-
+  private snapshot: Snapshot = { data: {}, credential: null };
+  private key?: Buffer;
+  private readonly dir: string;
+  private readonly vault: string;
+  private readonly legacy: string[];
+  private readonly marker: string;
+  private readonly aad: string;
+  private mode: CredentialPersistenceMode;
   constructor(
-    path: string,
-    keyring = new LineyKeyring(),
-    fallback = new LineyEncryptedFallback(dirname(path)),
+    sessionPath: string,
+    private readonly wallet: LineyKeyring | null,
+    configDir = dirname(sessionPath),
+    namespace = "liney-jc-engine",
+    private readonly onWriteFailure?: () => void,
   ) {
     super();
-    this.path = path;
-    this.keyring = keyring;
-    this.fallback = fallback;
-    ensurePrivateDirectory(dirname(path));
-    const legacy = readJsonFile(path);
-    const sanitized = sanitizeStoredValue(legacy);
-    this.data = safeSessionData(sanitized.value);
-    // Sanitize legacy sessions immediately. This is intentionally done even
-    // when Wallet is unavailable so a stale 0644 token cannot remain on disk.
-    if (sanitized.removed) {
-      this.persist();
-    } else if (!existsSync(path)) {
-      this.persist();
-    } else {
-      try { chmodSync(path, 0o600); } catch { /* best effort */ }
-    }
+    this.dir = dirname(sessionPath);
+    this.vault = join(this.dir, "session-v2.enc");
+    this.marker = join(this.dir, "signout-pending");
+    this.aad = SESSION_AAD + ":" + namespace;
+    this.legacy = [sessionPath, join(this.dir, "auth.json"),
+      join(this.dir, "credential-fallback-" + namespace + ".enc"),
+      join(configDir, "credential-fallback-" + namespace + ".key")];
+    this.mode = wallet ? "locked" : "session-only";
+    if (wallet) this.open();
   }
 
-  get walletAvailable(): boolean {
-    return this.keyring.available;
+  get persistenceMode() { return this.mode; }
+  get walletAvailable() { return this.mode === "wallet"; }
+  get credential(): AuthCredential | null {
+    const saved = this.snapshot.credential;
+    if (!saved || this.mode === "locked") return null;
+    const refreshToken = this.snapshot.data.refreshToken;
+    return { ...saved, ...(typeof refreshToken === "string" ? { refreshToken } : {}) };
   }
 
-  get fallbackAvailable(): boolean {
-    return this.fallback.usable;
+  retry(): void {
+    if (!this.wallet || this.mode !== "locked") return;
+    this.wallet.refreshAvailability(true);
+    this.open();
   }
 
-  get sessionOnly(): boolean {
-    return !this.keyring.available && !this.fallback.usable && Boolean(this.memoryRefreshToken);
-  }
-
-  get persistenceMode(): CredentialPersistenceMode {
-    // A populated fallback means the Wallet was unavailable or failed during
-    // the current lifecycle, even if the initial startup probe said it was
-    // available. Prefer the storage that actually owns the newest secret.
-    if (this.fallback.hasSecrets) return "encrypted-file";
-    if (this.keyring.available) return "wallet";
-    if (this.fallback.usable) return "encrypted-file";
-    return "session-only";
-  }
-
-  get keyringInstance(): LineyKeyring {
-    return this.keyring;
-  }
-
-  async set(key: string, value: StoredValue): Promise<void> {
-    await this.withLock(async () => {
-      if (key.toLowerCase() === "refreshtoken") {
-        const token = typeof value === "string" ? value : "";
-        if (!token) {
-          this.memoryRefreshToken = undefined;
-          this.keyring.clear(REFRESH_KIND);
-          this.fallback.clear(REFRESH_KIND);
-        } else if (this.keyring.set(REFRESH_KIND, token)) {
-          this.memoryRefreshToken = token;
-          this.fallback.clear(REFRESH_KIND);
-        } else if (this.fallback.set(REFRESH_KIND, token)) {
-          this.memoryRefreshToken = token;
-        } else {
-          this.memoryRefreshToken = token;
-        }
-        return;
-      }
-      if (SECRET_FIELD.test(key)) {
-        // Keep future access/auth token keys process-local too. Current LINEJS
-        // does not write the access token through Storage, but this boundary
-        // prevents a dependency upgrade from creating a plaintext secret file.
-        if (value === null || value === undefined || value === "") this.memorySecrets.delete(key);
-        else this.memorySecrets.set(key, value);
-        return;
-      }
-      const sanitized = sanitizeStoredValue(value).value;
-      if (sanitized === undefined) delete this.data[key];
-      else this.data[key] = sanitized as StoredValue;
-      this.persist();
-    });
-  }
-
-  async get(key: string): Promise<StoredValue | undefined> {
-    if (key.toLowerCase() === "refreshtoken") {
-      return this.memoryRefreshToken
-        ?? this.keyring.get(REFRESH_KIND)
-        ?? this.fallback.get(REFRESH_KIND)
-        ?? undefined;
-    }
-    if (SECRET_FIELD.test(key)) return this.memorySecrets.get(key);
-    return this.data[key];
-  }
-
-  async delete(key: string): Promise<void> {
-    await this.withLock(async () => {
-      if (key.toLowerCase() === "refreshtoken") {
-        this.memoryRefreshToken = undefined;
-        this.keyring.clear(REFRESH_KIND);
-        this.fallback.clear(REFRESH_KIND);
-      } else if (SECRET_FIELD.test(key)) {
-        this.memorySecrets.delete(key);
-      } else {
-        delete this.data[key];
-        this.persist();
-      }
-    });
-  }
-
-  async clear(): Promise<void> {
-    await this.withLock(async () => {
-      this.data = {};
-      this.memoryRefreshToken = undefined;
-      this.memorySecrets.clear();
-      clearCredentialFromWallet(this.keyring);
-      this.fallback.clearAll();
-      this.persist();
-    });
-  }
-
-  getAll(): Record<string, StoredValue> {
-    return { ...this.data };
-  }
-
-  async migrate(storage: BaseStorage): Promise<void> {
-    for (const [key, value] of Object.entries(this.data)) await storage.set(key, value);
-  }
-
-  private persist(): void {
-    atomicWriteJson(this.path, this.data, 0o600);
-  }
-
-  private async withLock<T>(fn: () => Promise<T>): Promise<T> {
-    let release!: () => void;
-    const next = new Promise<void>((resolve) => { release = resolve; });
-    const previous = this.writeLock;
-    this.writeLock = next;
-    await previous;
+  private open(): void {
+    if (!this.wallet?.available) return;
     try {
-      return await fn();
-    } finally {
-      release();
+      if (existsSync(this.marker)) this.erase();
+      if (existsSync(this.vault)) {
+        const raw = this.wallet.get(MASTER);
+        if (!raw) return;
+        this.key = Buffer.from(raw, "base64");
+        const result = decrypt(this.vault, this.key, 2, this.aad);
+        record(result.data);
+        if (result.credential !== null && typeof record(result.credential).accessToken !== "string") {
+          throw new Error("Invalid credential");
+        }
+        this.snapshot = result as Snapshot;
+      } else if (this.legacy.some(path => existsSync(path))) {
+        this.importLegacy();
+      }
+      for (const path of this.legacy) rmSync(path, { force: true });
+      this.mode = "wallet";
+    } catch {
+      // A locked keyring, a corrupt legacy file and a bad GCM tag all preserve
+      // the originals. Never initialize an empty vault over an unreadable one.
+      this.forget();
     }
   }
-}
 
-export function migrateLegacyCredentials(
-  dataDir: string,
-  keyring: LineyKeyring,
-  fallback = new LineyEncryptedFallback(dataDir),
-): {
-  credential: AuthCredential | null;
-  migrated: boolean;
-} {
-  const authPath = join(dataDir, "auth.json");
-  const sessionPath = join(dataDir, "linejs-session.json");
-  const legacyAuth = readJsonFile(authPath);
-  const legacySession = readJsonFile(sessionPath);
-  const accessToken = typeof legacyAuth?.accessToken === "string" ? legacyAuth.accessToken : "";
-  const refreshToken = typeof legacyAuth?.refreshToken === "string"
-    ? legacyAuth.refreshToken
-    : typeof legacySession?.refreshToken === "string"
-      ? legacySession.refreshToken
-      : undefined;
-  const expire = typeof legacyAuth?.expire === "number"
-    ? legacyAuth.expire
-    : typeof legacySession?.expire === "number"
-      ? legacySession.expire
-      : undefined;
-
-  if (!accessToken) {
-    if (legacySession) atomicWriteJson(sessionPath, safeSessionData(legacySession), 0o600);
-    return { credential: null, migrated: false };
+  private importLegacy(): void {
+    const [session, auth, enc, keyFile] = this.legacy;
+    const data = existsSync(session) ? record(JSON.parse(readPrivate(session))) : {};
+    let credential = existsSync(auth) ? record(JSON.parse(readPrivate(auth))) : null;
+    if (existsSync(enc)) {
+      const key = Buffer.from(readPrivate(keyFile).trim(), "base64");
+      const old = decrypt(enc, key, 1, "liney-credential-fallback-v1");
+      key.fill(0);
+      if (old[CREDENTIAL_KIND]) credential = record(JSON.parse(String(old[CREDENTIAL_KIND])));
+      if (old[REFRESH_KIND]) data.refreshToken = old[REFRESH_KIND];
+    }
+    if (credential && typeof credential.accessToken !== "string") throw new Error("Invalid legacy auth");
+    if (credential?.refreshToken && !data.refreshToken) data.refreshToken = credential.refreshToken;
+    if (credential?.expire && !data.expire) data.expire = credential.expire;
+    if (credential) delete credential.refreshToken;
+    const next = { data: data as Snapshot["data"], credential: credential as AuthCredential | null };
+    this.persist(next);
+    this.snapshot = next;
   }
 
-  const credential: AuthCredential = {
-    accessToken,
-    ...(refreshToken ? { refreshToken } : {}),
-    ...(expire !== undefined ? { expire } : {}),
-  };
-  let verified: AuthCredential | null = null;
-  if (keyring.available && writeCredentialToWallet(keyring, credential)) {
-    verified = readCredentialFromWallet(keyring);
-  } else if (writeCredentialToFallback(fallback, credential)) {
-    verified = readCredentialFromFallback(fallback);
+  // Synchronous, atomic operations on the engine worker. Exactly one key
+  // retrieval per restored session. LINEJS reads never launch a subprocess.
+  private persist(next: Snapshot): void {
+    if (!this.wallet) return;
+    if (!this.key) {
+      if (existsSync(this.vault)) throw new Error("Session locked");
+      const key = randomBytes(32);
+      if (!this.wallet.set(MASTER, key.toString("base64"))) {
+        key.fill(0);
+        throw new Error("Wallet write failed");
+      }
+      this.key = key;
+    }
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", this.key, nonce);
+    cipher.setAAD(Buffer.from(this.aad));
+    const plaintext = JSON.stringify(next);
+    const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+    const stage = this.vault + ".stage-" + randomBytes(12).toString("hex");
+    try {
+      atomicWriteJson(stage, {
+        version: 2, algorithm: "aes-256-gcm", nonce: nonce.toString("base64"),
+        tag: cipher.getAuthTag().toString("base64"), ciphertext: ciphertext.toString("base64"),
+      });
+      if (JSON.stringify(decrypt(stage, this.key, 2, this.aad)) !== plaintext) throw new Error("Session verification failed");
+      renameSync(stage, this.vault);
+    } finally {
+      rmSync(stage, { force: true });
+    }
   }
-  if (!verified || verified.accessToken !== accessToken) {
-    return { credential: null, migrated: false };
+
+  private commit(next: Snapshot): void {
+    if (this.mode === "locked") throw new Error("Unlock the Liney JC wallet first");
+    try { this.persist(next); }
+    catch {
+      this.forget();
+      this.onWriteFailure?.();
+      throw new Error("Could not save the protected session");
+    }
+    this.snapshot = next;
   }
-  if (existsSync(authPath)) {
-    try { unlinkSync(authPath); } catch { /* restore can still use the Wallet */ }
+
+  prepareLogin(): void {
+    if (!this.key && this.wallet) this.commit(this.snapshot);
   }
-  if (legacySession) {
-    atomicWriteJson(sessionPath, safeSessionData(legacySession), 0o600);
+  saveCredential(credential: AuthCredential): void {
+    const {refreshToken, ...token} = credential;
+    const data = refreshToken ? {...this.snapshot.data, refreshToken} : this.snapshot.data;
+    this.commit({ data, credential: token });
   }
-  return { credential: verified, migrated: true };
+  dropCredential(): void {
+    const data = this.getAll();
+    delete data.refreshToken;
+    this.commit({ data, credential: null });
+  }
+  async set(key: string, value: StoredValue): Promise<void> {
+    if (/^(password|passphrase)$/i.test(key)) throw new Error("Passwords cannot be stored");
+    if (this.mode === "locked") throw new Error("Session locked");
+    if (this.snapshot.data[key] === value) return;
+    this.commit({ ...this.snapshot, data: { ...this.snapshot.data, [key]: value } });
+  }
+  async get(key: string): Promise<StoredValue | undefined> {
+    return Object.hasOwn(this.snapshot.data, key) ? this.snapshot.data[key] : undefined;
+  }
+  getAll() { return { ...this.snapshot.data }; }
+  async delete(key: string): Promise<void> {
+    const data = this.getAll();
+    delete data[key];
+    this.commit({ ...this.snapshot, data });
+  }
+  async migrate(storage: BaseStorage): Promise<void> {
+    for (const [key, value] of Object.entries(this.snapshot.data)) await storage.set(key, value);
+  }
+  lock(): void { this.forget(); }
+  private forget(): void {
+    this.key?.fill(0);
+    this.key = undefined;
+    this.snapshot = { data: {}, credential: null };
+    this.mode = this.wallet ? "locked" : "session-only";
+  }
+  private erase(): void {
+    const wallet = this.wallet!;
+    for (const path of [this.vault, ...this.legacy]) rmSync(path, { force: true });
+    if (!wallet.clear(MASTER) || wallet.get(MASTER) !== null || !wallet.available) {
+      throw new Error("Wallet cleanup pending");
+    }
+    rmSync(this.marker, { force: true });
+  }
+  async clear(): Promise<void> {
+    this.forget();
+    if (!this.wallet) return;
+    // A failed clear must never allow a later restore of the signed-out session.
+    atomicWriteJson(this.marker, { pending: true });
+    this.erase();
+    this.mode = "wallet";
+  }
 }
 
 export function credentialPersistenceStatus(storage: SecureLineStorage): CredentialPersistenceMode {

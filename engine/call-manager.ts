@@ -10,7 +10,7 @@ import {
 } from "./linejs/adapter";
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync } from "node:fs";
-import { homedir } from "node:os";
+import { configDir, stateDir } from "./profile";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
 import { framePlanetOneToOneOpus, unframePlanetOneToOneOpus } from "./call-audio-framing";
@@ -55,11 +55,7 @@ const AUDIO_FRAME_MS = 20;
 const AUDIO_FRAME_SAMPLES = (AUDIO_SAMPLE_RATE * AUDIO_FRAME_MS) / 1000;
 
 const CALL_DIAGNOSTIC_MAX_BYTES = 512 * 1024;
-const CALL_DIAGNOSTIC_PATH = join(
-  process.env.XDG_STATE_HOME?.trim() || join(homedir(), ".local", "state"),
-  "liney",
-  "call-diagnostic.jsonl",
-);
+const CALL_DIAGNOSTIC_PATH = join(stateDir, "call-diagnostic.jsonl");
 const callDiagnosticLastAt = new Map<string, number>();
 
 let preferredCameraDevice = "";
@@ -1229,7 +1225,7 @@ export class CallManager {
         this.client,
         incoming.event,
         {
-          deviceId: loadOrCreateCallDeviceId(),
+          deviceId: loadOrCreateCallDeviceId(configDir),
           signal: answerAbort.signal,
           timeoutMs: 15_000,
           debug: writeCallDiagnostic,
