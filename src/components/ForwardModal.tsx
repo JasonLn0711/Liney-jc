@@ -5,6 +5,7 @@ import type { Chat } from "../data/mock";
 import { lineyEngine } from "../lib/engine";
 import { filterForwardCandidates, forwardCandidates, toggleForwardTarget } from "../lib/forward-selection";
 import { useAppTranslation } from "../lib/i18n";
+import { Avatar } from "./Avatar";
 import "./ForwardModal.css";
 
 type ForwardTargetResult = {
@@ -20,6 +21,8 @@ export function ForwardModal({
   messageId,
   chats,
   friends,
+  hiddenChats,
+  isBot,
   showOpenChat,
   onClose,
 }: {
@@ -28,6 +31,8 @@ export function ForwardModal({
   messageId: string;
   chats: Chat[];
   friends: Chat[];
+  hiddenChats: Record<string, number>;
+  isBot: (chat: Chat) => boolean;
   showOpenChat: boolean;
   onClose: () => void;
 }) {
@@ -42,7 +47,28 @@ export function ForwardModal({
     () => forwardCandidates(chats, friends, { currentChatId: sourceChatId, showOpenChat }),
     [chats, friends, showOpenChat, sourceChatId],
   );
+  const [frequentIds, setFrequentIds] = useState<string[]>([]);
+  const byId = useMemo(() => new Map(candidates.map(item => [item.id, item])), [candidates]);
+  const eligible = useMemo(() => {
+    const excluded = new Set(Object.keys(hiddenChats));
+    for (const c of chats) {
+      if (isBot(c)) excluded.add(c.id);
+      else if ((c.lastMessageTime ?? 0) > hiddenChats[c.id]) excluded.delete(c.id);
+    }
+    return friends.filter(f => f.kind === "dm" && f.id !== sourceChatId && !isBot(f) && !excluded.has(f.id)).map(f => f.id);
+  }, [friends, chats, hiddenChats, sourceChatId, isBot]);
+  useEffect(() => {
+    if (!eligible.length) return;
+    let active = true;
+    lineyEngine.request<string[]>("forward.frequent", { ids: eligible })
+      .then(ids => { if (active && Array.isArray(ids)) setFrequentIds(ids); })
+      .catch(() => { if (active) setFrequentIds([]); });
+    return () => { active = false; };
+  }, [eligible]);
+  const frequent = frequentIds.filter(id => eligible.includes(id)).slice(0, 5);
+  const toggle = (id: string) => setSelected(current => toggleForwardTarget(current, id));
   const visible = filterForwardCandidates(candidates, query);
+  const canForward = !busy && selected.length > 0 && selected.every(id => byId.has(id));
   const sentCount = results?.filter((item) => item.ok).length ?? 0;
   const copyCount = results?.filter((item) => item.ok && item.forwardedAs === "copy").length ?? 0;
   const failures = results?.filter((item) => !item.ok) ?? [];
@@ -56,7 +82,7 @@ export function ForwardModal({
   }, [busy, onClose]);
 
   const send = async () => {
-    if (!selected.length || busy) return;
+    if (!canForward) return;
     setBusy(true);
     setError("");
     try {
@@ -66,7 +92,7 @@ export function ForwardModal({
         messageId,
         targets: selected.map((chatId) => ({
           chatId,
-          kind: candidates.find((item) => item.id === chatId)?.kind ?? "dm",
+          kind: byId.get(chatId)!.kind,
         })),
       }, 60_000 + 60_000 * selected.length);
       setResults(response.results ?? []);
@@ -77,7 +103,7 @@ export function ForwardModal({
     }
   };
 
-  const nameOf = (chatId: string) => candidates.find((item) => item.id === chatId)?.name ?? chatId;
+  const nameOf = (chatId: string) => byId.get(chatId)?.name ?? chatId;
 
   return (
     <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -92,7 +118,7 @@ export function ForwardModal({
         aria-label={t("ส่งต่อข้อความ")}
       >
         <header className="forward-header">
-          <div><p className="eyebrow">LINEY SHARE</p><h2>{t("ส่งต่อข้อความ")}</h2></div>
+          <div><h2>{t("ส่งต่อข้อความ")}</h2></div>
           <button className="icon-button" type="button" onClick={onClose} disabled={busy} title={t("ปิด")}><X size={19} /></button>
         </header>
 
@@ -117,7 +143,33 @@ export function ForwardModal({
           <>
             {error ? <div className="forward-error"><TriangleAlert size={15} /><span>{td(error)}</span></div> : null}
             <div className="forward-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("ค้นหาแชตหรือเพื่อน")} autoFocus /></div>
+            {selected.length > 0 && (
+              <div className="forward-selected" role="group" aria-label={t("เลือกแล้ว {{count}} คน", {count: selected.length})}>
+                {selected.map(id => {
+                  const item = byId.get(id);
+                  return <button key={id} type="button" disabled={busy} onClick={() => toggle(id)}
+                    aria-label={t("นำ {{name}} ออก", { name: nameOf(id) })}>
+                    {item && <Avatar chat={item} />}<strong>{nameOf(id)}</strong><X size={14} />
+                  </button>;
+                })}
+              </div>
+            )}
             <div className="forward-list">
+              {!query.trim() && frequent.length > 0 && (
+                <section className="forward-recent">
+                  <h3>{t("เพื่อนที่คุยบ่อยใน 3 วัน")}</h3>
+                  <div>{frequent.map(id => {
+                    const item = byId.get(id);
+                    if (!item) return null;
+                    const checked = selected.includes(id);
+                    return <button key={id} type="button" title={item.name} aria-label={item.name}
+                      aria-pressed={checked} disabled={busy} onClick={() => toggle(id)}>
+                      <Avatar chat={item} />{checked && <Check size={16} />}
+                      <strong>{item.name}</strong>
+                    </button>;
+                  })}</div>
+                </section>
+              )}
               {visible.length ? visible.map((item) => {
                 const checked = selected.includes(item.id);
                 return (
@@ -126,9 +178,12 @@ export function ForwardModal({
                     type="button"
                     className={`forward-row ${checked ? "is-selected" : ""}`}
                     aria-pressed={checked}
-                    onClick={() => setSelected((current) => toggleForwardTarget(current, item.id))}
+                    disabled={busy}
+                    aria-label={item.name}
+                    onClick={() => toggle(item.id)}
                   >
                     <span className="forward-check">{checked ? <Check size={14} /> : null}</span>
+                    <Avatar chat={item} />
                     <span className="forward-row-copy">
                       <strong>{item.name}</strong>
                       <small>{item.kind === "openchat" ? t("OpenChat") : item.subtitle ? td(item.subtitle) : (item.kind === "group" ? t("กลุ่ม") : t("เพื่อน"))}</small>
@@ -139,7 +194,7 @@ export function ForwardModal({
             </div>
             <div className="forward-footer">
               <button className="secondary-button" type="button" onClick={onClose} disabled={busy}>{t("ยกเลิก")}</button>
-              <button className="primary-button" type="button" onClick={() => void send()} disabled={!selected.length || busy}>
+              <button className="primary-button" type="button" onClick={() => void send()} disabled={!canForward}>
                 {busy ? <LoaderCircle className="spin" size={15} /> : <Check size={15} />} {t("ส่ง {{count}} แชต", { count: selected.length })}
               </button>
             </div>

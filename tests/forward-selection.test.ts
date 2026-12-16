@@ -23,3 +23,10 @@ test("toggle adds and removes without duplicates", () => {
   expect(toggleForwardTarget(["u1"], "u1")).toEqual([]);
   expect(toggleForwardTarget(["u1"], "u2")).toEqual(["u1", "u2"]);
 });
+
+test("keep the friend's display name and use a chat photo when the friend has none", () => {
+  const friend = { id:"dm", name:"Kai", kind:"dm", avatar:"K", accent:"green", subtitle:"", time:"" } as const;
+  const chat = { ...friend, name:"old", avatarUrl:"https://example.org/avatar" };
+  expect(forwardCandidates([chat],[friend],{currentChatId:"source",showOpenChat:true}))
+    .toEqual([{...friend, avatarUrl:chat.avatarUrl}]);
+});

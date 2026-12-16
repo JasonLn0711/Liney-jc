@@ -1,35 +1,23 @@
 import type { Chat } from "../data/mock";
 
-export type ForwardCandidate = {
-  id: string;
-  name: string;
-  kind: Chat["kind"];
-  subtitle?: string;
-};
-
 export function forwardCandidates(
   chats: Chat[],
   friends: Chat[],
   options: { currentChatId: string; showOpenChat: boolean },
-): ForwardCandidate[] {
-  const seen = new Set<string>();
-  const items: ForwardCandidate[] = [];
+): Chat[] {
+  const seen = new Map<string, Chat>();
   for (const chat of [...friends, ...chats]) {
-    if (!chat?.id || seen.has(chat.id)) continue;
+    if (!chat?.id) continue;
     if (chat.id === options.currentChatId) continue;
     if (chat.kind === "openchat" && !options.showOpenChat) continue;
-    seen.add(chat.id);
-    items.push({
-      id: chat.id,
-      name: chat.name,
-      kind: chat.kind,
-      ...(chat.subtitle ? { subtitle: chat.subtitle } : {}),
-    });
+    const existing = seen.get(chat.id);
+    if (!existing) seen.set(chat.id, chat);
+    else if (!existing.avatarUrl && chat.avatarUrl) seen.set(chat.id, { ...existing, avatarUrl: chat.avatarUrl });
   }
-  return items;
+  return [...seen.values()];
 }
 
-export function filterForwardCandidates(items: ForwardCandidate[], query: string): ForwardCandidate[] {
+export function filterForwardCandidates(items: Chat[], query: string): Chat[] {
   const needle = query.trim().toLocaleLowerCase("th");
   if (!needle) return items;
   return items.filter((item) => `${item.name} ${item.subtitle ?? ""}`.toLocaleLowerCase("th").includes(needle));

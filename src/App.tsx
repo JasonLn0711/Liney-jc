@@ -1,3 +1,4 @@
+import { Avatar } from "./components/Avatar";
 import {HistoryButton,HistoryInline,HistoryLock} from "./components/LocalHistory";
 import {RoomPreview} from "./components/RoomPreview";
 import { collectDroppedFiles, hasFileDrag } from "./lib/drop";
@@ -634,6 +635,7 @@ function mapLiveFriendResult(item: LiveChatResult, index: number): Chat {
     avatarUrl: currentTalkAvatarUrl(item),
     ...profile,
     accent: avatarColor(index),
+    isOfficialAccount: item.isOfficialAccount,
     isFavorite: item.isFavorite,
     favoriteTime: item.favoriteTime,
   };
@@ -4408,6 +4410,8 @@ function MainApp() {
             messageId={forwardTarget.message.id}
             chats={allChats}
             friends={allFriends}
+            hiddenChats={hiddenChats}
+            isBot={isBotChat}
             showOpenChat={settings.openchat}
             onClose={() => setForwardTarget(null)}
           />
@@ -5154,25 +5158,6 @@ function ChatList({
         </div>
       ) : null}
     </section>
-  );
-}
-
-function Avatar({ chat, size = "normal" }: { chat: Chat; size?: "normal" | "large" }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [chat.avatarUrl]);
-  return (
-    <span className={`avatar ${size === "large" ? "avatar-large" : ""}`} style={{ "--avatar-color": chat.accent } as React.CSSProperties}>
-      {chat.avatarUrl && !failed ? (
-        <RemoteImage
-          src={chat.avatarUrl}
-          alt={chat.name}
-          loading="lazy"
-          fallback={chat.avatar}
-          onStatus={(status) => { if (status === "failed") setFailed(true); }}
-        />
-      ) : chat.avatar}
-      {chat.kind === "openchat" ? <span className="openchat-mark"><Sparkles size={11} strokeWidth={2.5} /></span> : null}
-    </span>
   );
 }
 
