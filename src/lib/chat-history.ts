@@ -1,3 +1,4 @@
+import type { Message } from "../data/mock";
 import { translateChatEvent, translateDisplayText, translateText, type AppLanguage } from "./i18n";
 import { liveMessagePreview, type MessagePreviewLike } from "./message-presentation";
 
@@ -9,11 +10,11 @@ type Entry = MessagePreviewLike & {
 export type HistoryPage = { messages: Entry[]; hasMore: boolean };
 type Cursor = { beforeMessageId: string; beforeCreatedTime: number };
 
-function lineFor(item: Entry, language: AppLanguage, peer: string) {
+function lineFor(item: Entry, language: AppLanguage, peer: string, self = "", transcript = true, fallbackTime = "") {
   const date = new Date(item.createdTime);
   const day = [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-");
   const t = (key: string) => translateText(language, key);
-  const sender = item.isMine ? t("คุณ") : item.senderName || peer || t("สมาชิก");
+  const sender = item.isMine ? self || t("คุณ") : item.senderName || peer || t("สมาชิก");
   const type = Number(item.contentType ?? 0);
   let body = item.text;
   if (item.unsent) body = "[" + t("ยกเลิกข้อความแล้ว") + "]";
@@ -25,7 +26,15 @@ function lineFor(item: Entry, language: AppLanguage, peer: string) {
       && translateDisplayText(language,item.text) !== label && item.text !== item.filename ? item.text : "";
     body = ["[" + label + "]", item.filename, caption].filter(Boolean).join(" ");
   }
-  return `[${day} ${date.toTimeString().slice(0,5)}] ${sender.replace(/[\r\n]+/g," ")}: ${body}`;
+  if (!transcript) return body ?? "";
+  const stamp = Number.isFinite(item.createdTime) ? day + " " + date.toTimeString().slice(0,5) : fallbackTime;
+  return `[${stamp}] ${sender.replace(/[\r\n]+/g," ")}: ${body}`;
+}
+
+export function copyText(rows: Message[], language: AppLanguage, peer: string, self: string, transcript: boolean) {
+  return rows.map(row => lineFor({
+    ...row, createdTime: row.createdTime ?? NaN, isMine: row.author === "me",
+  }, language, peer, self, transcript, row.time)).join("\n");
 }
 
 export async function chatHistory(
