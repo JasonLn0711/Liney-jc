@@ -74,7 +74,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import "./App.css";
 import "./liney-desktop-refresh.css";
@@ -948,6 +948,7 @@ function MainApp() {
   });
   const [profile, setProfile] = useState<ProfileResult | null>(null);
   const [clientIdentity, setClientIdentity] = useState<ClientIdentityResult | null>(null);
+  const browseChats = useRef<((step: number) => void) | null>(null);
   const [composer, setComposer] = useState("");
   const [replyTarget, setReplyTarget] = useState<ReplyTarget | null>(null);
   const [mediaProgress, setMediaProgress] = useState<Record<string, MediaProgress>>({});
@@ -3044,8 +3045,8 @@ function MainApp() {
     setActiveChatId(selectedMid);
   }
 
-  function selectChat(chatId: string) {
-    autoReadRoom.current = chatId;
+  function selectChat(chatId: string, browse = false) {
+    autoReadRoom.current = browse ? "" : chatId;
     const chat = [...(liveChats ?? []), ...(liveFriends ?? []), ...callChats, ...(officialAccountChats ?? [])].find((item) => item.id === chatId);
     setReplyTarget(null);
     setActiveChatId(chatId);
@@ -4285,6 +4286,7 @@ function MainApp() {
           });
         }}/>}
       <ChatList
+        browseChats={browseChats}
         draftRooms={draftRooms}
         onPreview={authenticated && usesEngineRuntime ? chat=>{autoReadRoom.current="";setPreviewRoom(chat);} : undefined}
         section={section}
@@ -4333,6 +4335,7 @@ function MainApp() {
         }}
         onMergeHistory={(sourceMid, targetMid) => mergeDuplicateChats(sourceMid, targetMid)}
         composer={composer}
+        onBrowse={(step) => browseChats.current?.(step)}
         onComposer={setComposer}
         onSend={sendMessage}
         onSendSticker={sendSticker}
@@ -4751,6 +4754,7 @@ function NavRail({ section, onSection, onNotifications, onSettings, onProfile, a
 }
 
 function ChatList({
+  browseChats,
   draftRooms,
   onPreview,
   section,
@@ -4779,6 +4783,7 @@ function ChatList({
   markAllReadProgress,
   onMarkAllRead,
 }: {
+  browseChats: React.RefObject<((step: number) => void) | null>;
   draftRooms: Set<string>;
   onPreview?: (chat: Chat)=>void;
   section: Section;
@@ -4786,7 +4791,7 @@ function ChatList({
   activeId: string;
   query: string;
   onQuery: (value: string) => void;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, browse?: boolean) => void;
   filter: "all" | "unread" | "bots" | "pinned" | "favorites" | "hidden";
   onFilter: (filter: "all" | "unread" | "bots" | "pinned" | "favorites" | "hidden") => void;
   onTogglePin: (id: string) => void;
@@ -4896,6 +4901,13 @@ function ChatList({
     overscan: 7,
     getItemKey: (index) => visibleChats[index]?.id ?? index,
   });
+  useImperativeHandle(browseChats, () => (step: number) => {
+    const current = visibleChats.findIndex(chat => chat.id === activeId);
+    const next = current + step;
+    if (current < 0 || !visibleChats[next]) return;
+    onSelect(visibleChats[next].id, true);
+    chatListVirtualizer.scrollToIndex(next, { align: "auto" });
+  }, [activeId, visibleChats, onSelect, chatListVirtualizer]);
   useEffect(() => {
     if (chatItemsRef.current) chatItemsRef.current.scrollTop = 0;
   }, [section, filter, query]);
@@ -5301,6 +5313,7 @@ function StickerPackCover({ packageId, fallback }: { packageId: string; fallback
 }
 
 function Conversation({
+  onBrowse,
   chat,
   transportState,
   transportVisible,
@@ -5363,6 +5376,7 @@ function Conversation({
   transportVisible: boolean;
   messages: Message[] | undefined;
   composer: string;
+  onBrowse: (step: number) => void;
   onComposer: (value: string) => void;
   onSend: () => void | Promise<void>;
   onSendSticker: (sticker: RecentSticker) => void | Promise<void>;
@@ -7066,6 +7080,13 @@ function Conversation({
                 if (activeMention) chooseMention(activeMention);
                 return;
               }
+            }
+            if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !composing &&
+                !e.currentTarget.value && !replyTarget && !stickerPickerOpen && !messageMenuId &&
+                !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat) {
+              e.preventDefault();
+              onBrowse(e.key === "ArrowUp" ? -1 : 1);
+              return;
             }
             if (e.key === "Enter" && !e.shiftKey) {
               // Do not preventDefault: the IME needs this Enter to commit.
