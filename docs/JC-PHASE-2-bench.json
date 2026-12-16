@@ -1,0 +1,246 @@
+{
+  "study_id": "jc-ubuntu-ux-20261215",
+  "execution_status": "LIVE_FULL_COMPLETED",
+  "runtime_validity": "Ubuntu 24.04.5 x86_64 Electron Xvfb fresh profiles, synthetic local events only",
+  "gate_outcome": "local sample medians within provisional targets",
+  "decision": "hold daily use for human acceptance",
+  "source": {
+    "base": "fda5aa5789446675528ec0c8093ccf5b1c4f0122",
+    "builds": "uncommitted working trees, pre-change snapshot vs JC Phase 2",
+    "phase1Electron": "45.1.0",
+    "phase2Electron": "45.7.0",
+    "phase1": {
+      "package.json": "66e692b145e97aae6111fc91d2cde1f9700ad2d8f0c3fbc3918061386ef5de46",
+      "bun.lock": "8400ea91c82ebd3ae0141a2d27c9e7f8a7f3f534b9513c0156ae1d6602ca376c",
+      "electron/main.mjs": "88d2ecdef6cbba071a11d6368f0d9cf4334820df1bafe0f1b2e10b5ed2a4d657",
+      "electron/preload.cjs": "d7b64b4947ef5630993d10a35ec8ec9521c2ddaa1ab21c7451ad64b34bef7513",
+      "electron/dist/engine.mjs": "00df7ba30f31ba3fec866f1ff47f8a0adbb0d57456aca435f6c21a4d19f77a30",
+      "dist/index.html": "f6f563cadba7258aabd98c420be63ebcc2bdf9f351c254ccf46e98e15d2c5421",
+      "dist/assets/index-C9rNCYGJ.js": "04ab58d74e474d2e3970ee6936fc22a1933b561549d053d2dbd4d9a86510dd25"
+    },
+    "phase2": {
+      "package.json": "f0655636c53531e4b8ea51c585595a167c0571487af1c0b48eaa868c0d1b9801",
+      "bun.lock": "8de4c1618153e5a54f2e165653cec4655c2667f8af295cd4e572d73029a24368",
+      "electron/main.mjs": "d63d73e7c94ec67f2faa0ac0246022fec422badf61e68117f9f2081228886e65",
+      "electron/preload.cjs": "fb3edb87cfcda0d1c6af7bec94596528c9669ed75fc67e64205ca49f223edf32",
+      "electron/dist/engine.mjs": "936d80fa3f22ed318262e0538ce04b61a30dcb0d635ace21e22206216eab1694",
+      "dist/index.html": "c59b1cefc21de6a1bb8195d9ef5479516b80358e29a7f30e753bca689d5e8ef0",
+      "dist/assets/index-BUApYMed.js": "6c38d87a43fa6d1c452fd27fa7940088588f7ca8d01e1eaeccecdfa4561ecf20"
+    },
+    "packaging_after_measurement": {
+      "note": "AppImage-only builder correction. Runtime checksums below compared with the measured Phase 2 tree.",
+      "files": {
+        "package.json": "8bf05cf59af9b663fcfbd9db51020df77027669f29c1a832bb36b145c775c22f",
+        "bun.lock": "5709182d83d60f64a87e7bc8dce01499929e0a396306656dfb6cd76b0b53461f",
+        "patches/app-builder-lib@26.18.0.patch": "ce749ccf6dc133d677a95c1ff61d37eff39cc1579a917f7fbe57c3e93159d4b2"
+      }
+    }
+  },
+  "runs": [
+    {
+      "channel": "dev",
+      "version": "1.3.25-jc.1",
+      "comparable_group": "startup-x11-20261215",
+      "run_id": "jc.1-startup-1",
+      "metrics": {
+        "readyMs": 165,
+        "workerMs": 284,
+        "cpuPercent": 0.6,
+        "rssMiB": 593.4
+      },
+      "experiment_id": "jc-startup-x11-20261215",
+      "dataset_id": "empty-profile-v1",
+      "evaluation_id": "jc-ux-medians-v1",
+      "attempt_id": "jc.1-startup-1-measured"
+    },
+    {
+      "channel": "dev",
+      "version": "1.3.25-jc.1",
+      "comparable_group": "startup-x11-20261215",
+      "run_id": "jc.1-startup-2",
+      "metrics": {
+        "readyMs": 152,
+        "workerMs": 271,
+        "cpuPercent": 0.4,
+        "rssMiB": 597.5
+      },
+      "experiment_id": "jc-startup-x11-20261215",
+      "dataset_id": "empty-profile-v1",
+      "evaluation_id": "jc-ux-medians-v1",
+      "attempt_id": "jc.1-startup-2-measured"
+    },
+    {
+      "channel": "dev",
+      "version": "1.3.25-jc.1",
+      "comparable_group": "startup-x11-20261215",
+      "run_id": "jc.1-startup-3",
+      "metrics": {
+        "readyMs": 172,
+        "workerMs": 293,
+        "cpuPercent": 0.4,
+        "rssMiB": 588.8
+      },
+      "experiment_id": "jc-startup-x11-20261215",
+      "dataset_id": "empty-profile-v1",
+      "evaluation_id": "jc-ux-medians-v1",
+      "attempt_id": "jc.1-startup-3-measured"
+    },
+    {
+      "channel": "dev",
+      "version": "1.3.25-jc.1",
+      "comparable_group": "chat-x11-20261215",
+      "run_id": "jc.1-chat-1",
+      "metrics": {
+        "switchMs": 116,
+        "inputMs": 24,
+        "sendMs": 25,
+        "receiveMs": 35,
+        "fps": 60,
+        "scrolledPx": 647
+      },
+      "experiment_id": "jc-chat-x11-20261215",
+      "dataset_id": "synthetic-rooms-20x100-v1",
+      "evaluation_id": "jc-ux-medians-v1",
+      "attempt_id": "jc.1-chat-1-measured"
+    },
+    {
+      "channel": "dev",
+      "version": "1.3.25-jc.1",
+      "comparable_group": "chat-x11-20261215",
+      "run_id": "jc.1-chat-2",
+      "metrics": {
+        "switchMs": 115,
+        "inputMs": 17,
+        "sendMs": 34,
+        "receiveMs": 34,
+        "fps": 60,
+        "scrolledPx": 647
+      },
+      "experiment_id": "jc-chat-x11-20261215",
+      "dataset_id": "synthetic-rooms-20x100-v1",
+      "evaluation_id": "jc-ux-medians-v1",
+      "attempt_id": "jc.1-chat-2-measured"
+    },
+    {
+      "channel": "dev",
+      "version": "1.3.25-jc.1",
+      "comparable_group": "chat-x11-20261215",
+      "run_id": "jc.1-chat-3",
+      "metrics": {
+        "switchMs": 113,
+        "inputMs": 15,
+        "sendMs": 34,
+        "receiveMs": 35,
+        "fps": 60,
+        "scrolledPx": 647
+      },
+      "experiment_id": "jc-chat-x11-20261215",
+      "dataset_id": "synthetic-rooms-20x100-v1",
+      "evaluation_id": "jc-ux-medians-v1",
+      "attempt_id": "jc.1-chat-3-measured"
+    },
+    {
+      "channel": "dev",
+      "version": "1.3.25-jc.2",
+      "comparable_group": "startup-x11-20261215",
+      "run_id": "jc.2-startup-1",
+      "metrics": {
+        "readyMs": 164,
+        "workerMs": 290,
+        "cpuPercent": 0.6,
+        "rssMiB": 606.9
+      },
+      "experiment_id": "jc-startup-x11-20261215",
+      "dataset_id": "empty-profile-v1",
+      "evaluation_id": "jc-ux-medians-v1",
+      "attempt_id": "jc.2-startup-1-measured"
+    },
+    {
+      "channel": "dev",
+      "version": "1.3.25-jc.2",
+      "comparable_group": "startup-x11-20261215",
+      "run_id": "jc.2-startup-2",
+      "metrics": {
+        "readyMs": 159,
+        "workerMs": 271,
+        "cpuPercent": 0.4,
+        "rssMiB": 605.2
+      },
+      "experiment_id": "jc-startup-x11-20261215",
+      "dataset_id": "empty-profile-v1",
+      "evaluation_id": "jc-ux-medians-v1",
+      "attempt_id": "jc.2-startup-2-measured"
+    },
+    {
+      "channel": "dev",
+      "version": "1.3.25-jc.2",
+      "comparable_group": "startup-x11-20261215",
+      "run_id": "jc.2-startup-3",
+      "metrics": {
+        "readyMs": 158,
+        "workerMs": 273,
+        "cpuPercent": 0.4,
+        "rssMiB": 608.8
+      },
+      "experiment_id": "jc-startup-x11-20261215",
+      "dataset_id": "empty-profile-v1",
+      "evaluation_id": "jc-ux-medians-v1",
+      "attempt_id": "jc.2-startup-3-measured"
+    },
+    {
+      "channel": "dev",
+      "version": "1.3.25-jc.2",
+      "comparable_group": "chat-x11-20261215",
+      "run_id": "jc.2-chat-1",
+      "metrics": {
+        "switchMs": 113,
+        "inputMs": 23,
+        "sendMs": 28,
+        "receiveMs": 16,
+        "fps": 60,
+        "scrolledPx": 637
+      },
+      "experiment_id": "jc-chat-x11-20261215",
+      "dataset_id": "synthetic-rooms-20x100-v1",
+      "evaluation_id": "jc-ux-medians-v1",
+      "attempt_id": "jc.2-chat-1-measured"
+    },
+    {
+      "channel": "dev",
+      "version": "1.3.25-jc.2",
+      "comparable_group": "chat-x11-20261215",
+      "run_id": "jc.2-chat-2",
+      "metrics": {
+        "switchMs": 115,
+        "inputMs": 17,
+        "sendMs": 33,
+        "receiveMs": 36,
+        "fps": 60,
+        "scrolledPx": 647
+      },
+      "experiment_id": "jc-chat-x11-20261215",
+      "dataset_id": "synthetic-rooms-20x100-v1",
+      "evaluation_id": "jc-ux-medians-v1",
+      "attempt_id": "jc.2-chat-2-measured"
+    },
+    {
+      "channel": "dev",
+      "version": "1.3.25-jc.2",
+      "comparable_group": "chat-x11-20261215",
+      "run_id": "jc.2-chat-3",
+      "metrics": {
+        "switchMs": 115,
+        "inputMs": 16,
+        "sendMs": 34,
+        "receiveMs": 35,
+        "fps": 60,
+        "scrolledPx": 647
+      },
+      "experiment_id": "jc-chat-x11-20261215",
+      "dataset_id": "synthetic-rooms-20x100-v1",
+      "evaluation_id": "jc-ux-medians-v1",
+      "attempt_id": "jc.2-chat-3-measured"
+    }
+  ],
+  "governance": "research-experiment-governance"
+}

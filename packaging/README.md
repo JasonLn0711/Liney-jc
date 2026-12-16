@@ -1,11 +1,11 @@
 # Linux Packaging
 
-Liney is packaged with Electron Builder. The desktop shell is Electron; no separate Rust desktop-shell build is involved.
+Liney JC is packaged with Electron Builder. The desktop shell is Electron; no separate Rust desktop-shell build is involved.
 
 ## Build packages
 
 ```sh
-npm ci
+bun install --frozen-lockfile
 npm run electron:build:appimage
 # AppImage, DEB and RPM
 npm run electron:build
@@ -18,15 +18,15 @@ Artifacts are written to `release-electron/`. Native helpers are staged and SHA-
 Flatpak is built from the Electron DEB; it does not use the retired Tauri bundle.
 
 ```sh
-npm run electron:build:appimage # or build:deb to create the required DEB
+npm run build:deb
 npm run build:flatpak
 ```
 
-Install the resulting `release-electron/Liney-Electron-Preview-<version>-x86_64.flatpak` with:
+Install the resulting `release-electron/LineyJC-Electron-Preview-<version>-x86_64.flatpak` with:
 
 ```sh
-flatpak install --user ./release-electron/Liney-Electron-Preview-<version>-x86_64.flatpak
-flatpak run com.cyoriasmp.liney
+flatpak install --user ./release-electron/LineyJC-Electron-Preview-<version>-x86_64.flatpak
+flatpak run io.github.jasonln0711.LineyJC
 ```
 
-The build requires `flatpak`, `flatpak-builder`, and the Flathub GNOME 50 runtime/SDK. The Flatpak application ID is `com.cyoriasmp.liney` (lowercase, standards-compliant); the bundle uses the `preview` branch. The manifest grants network, desktop/audio, Secret Service, StatusNotifier, and PipeWire portal access; it does not grant unrestricted host filesystem access.
+The build requires `flatpak`, `flatpak-builder`, and the Flathub GNOME 50 runtime/SDK. The Flatpak application ID is `io.github.jasonln0711.LineyJC`; the bundle uses the `preview` branch. The manifest grants network, desktop/audio, Secret Service, StatusNotifier, and PipeWire portal access; it does not grant unrestricted host filesystem access.

@@ -1,0 +1,354 @@
+{
+  "study": "STUDY-LINEY-003",
+  "experiment": "EXP-20261215-03-offline",
+  "evaluation": "EVAL-20261215-03-phase2",
+  "dataset": "DATA-LINEY-synthetic-v1",
+  "owner": "Liney JC",
+  "environment": "Ubuntu 24.04 x86_64, Xvfb, no LINE account",
+  "question": "Does local encryption preserve the Phase 2 desktop budgets?",
+  "execution_status": "completed",
+  "runtime_validity": "offline synthetic fixtures only",
+  "gate_outcome": "pass",
+  "decision": "private preview only",
+  "baseline": {
+    "version": "1.3.25-jc.2",
+    "inputs": {
+      "package.json": "8bf05cf59af9b663fcfbd9db51020df77027669f29c1a832bb36b145c775c22f",
+      "bun.lock": "5709182d83d60f64a87e7bc8dce01499929e0a396306656dfb6cd76b0b53461f",
+      "electron/main.mjs": "d63d73e7c94ec67f2faa0ac0246022fec422badf61e68117f9f2081228886e65",
+      "electron/dist/engine.mjs": "936d80fa3f22ed318262e0538ce04b61a30dcb0d635ace21e22206216eab1694",
+      "engine/database.ts": "052a4e053f0b4d16da5fb98bc891568f4041ad5bce3e4a62c3bcab889ff9fb16",
+      "engine/media-cache.ts": "af322ddc1099450e6949a382f011e3e81f60d49ca8917976f1579b1cc1190184",
+      "dist/index.html": "c59b1cefc21de6a1bb8195d9ef5479516b80358e29a7f30e753bca689d5e8ef0",
+      "dist/assets/index-BUApYMed.js": "6c38d87a43fa6d1c452fd27fa7940088588f7ca8d01e1eaeccecdfa4561ecf20"
+    },
+    "runs": [
+      {
+        "id": "RUN-20261215-03-offline-phase2-r01",
+        "desktop": {
+          "run": 1,
+          "readyMs": 169,
+          "workerMs": 278,
+          "cpuPercent": 0.4,
+          "rssMiB": 675.6
+        },
+        "chat": {
+          "switchMs": 116,
+          "inputMs": 17,
+          "sendMs": 32,
+          "receiveMs": 37,
+          "fps": 60,
+          "scrolledPx": 647
+        },
+        "storage": {
+          "run": 1,
+          "encrypted": false,
+          "originalSize": 659456,
+          "upgradeMs": 0.399,
+          "restartMs": 0.315,
+          "read": {
+            "medianMs": 0.112,
+            "p95Ms": 0.215
+          },
+          "search": {
+            "medianMs": 0.275,
+            "p95Ms": 0.354
+          },
+          "insert": {
+            "medianMs": 0.016,
+            "p95Ms": 0.031
+          },
+          "preview": {
+            "medianMs": 0.775,
+            "p95Ms": 1.391
+          }
+        }
+      },
+      {
+        "id": "RUN-20261215-03-offline-phase2-r02",
+        "desktop": {
+          "run": 2,
+          "readyMs": 173,
+          "workerMs": 296,
+          "cpuPercent": 0.4,
+          "rssMiB": 674.2
+        },
+        "chat": {
+          "switchMs": 115,
+          "inputMs": 16,
+          "sendMs": 33,
+          "receiveMs": 35,
+          "fps": 60,
+          "scrolledPx": 647
+        },
+        "storage": {
+          "run": 2,
+          "encrypted": false,
+          "originalSize": 659456,
+          "upgradeMs": 0.328,
+          "restartMs": 0.24,
+          "read": {
+            "medianMs": 0.091,
+            "p95Ms": 0.115
+          },
+          "search": {
+            "medianMs": 0.321,
+            "p95Ms": 0.58
+          },
+          "insert": {
+            "medianMs": 0.015,
+            "p95Ms": 0.035
+          },
+          "preview": {
+            "medianMs": 0.367,
+            "p95Ms": 0.916
+          }
+        }
+      },
+      {
+        "id": "RUN-20261215-03-offline-phase2-r03",
+        "desktop": {
+          "run": 3,
+          "readyMs": 163,
+          "workerMs": 281,
+          "cpuPercent": 0.6,
+          "rssMiB": 675.7
+        },
+        "chat": {
+          "switchMs": 114,
+          "inputMs": 16,
+          "sendMs": 33,
+          "receiveMs": 19,
+          "fps": 60,
+          "scrolledPx": 637
+        },
+        "storage": {
+          "run": 3,
+          "encrypted": false,
+          "originalSize": 659456,
+          "upgradeMs": 0.412,
+          "restartMs": 0.337,
+          "read": {
+            "medianMs": 0.123,
+            "p95Ms": 0.17
+          },
+          "search": {
+            "medianMs": 0.276,
+            "p95Ms": 0.335
+          },
+          "insert": {
+            "medianMs": 0.016,
+            "p95Ms": 0.031
+          },
+          "preview": {
+            "medianMs": 0.456,
+            "p95Ms": 0.995
+          }
+        }
+      }
+    ]
+  },
+  "candidate": {
+    "version": "1.3.25-jc.3",
+    "inputs": {
+      "package.json": "56c7bcb11ee118776d4e0788011bbaa59709deedbb3ae42133d121a84e5964af",
+      "bun.lock": "8ea1c638f190e304d7ea134b2015a7be5890cf9e612564052c4934e059163d75",
+      "electron/main.mjs": "9d254f2123690b193e5c2ace98642f1c6f9e454bda154363f4f4c7b42cdd499a",
+      "electron/dist/engine.mjs": "d06b23d9fa8de01ebf5599bbf3039d2ea9955583150e84023ef27fa410e19ba6",
+      "engine/database.ts": "e24733a41f4cc841391cf82dcd7dccd96c4dce9db8ddd60a31b30ea1cc5dbe99",
+      "engine/media-cache.ts": "c27a1ab820aacc2275ca3a238fc27549d09b5ff4f5259a7a4484a8a467e620db",
+      "dist/index.html": "1190712421a62084facdc4e47eb52302c514d0e0c74faf376ba498a432afdee4",
+      "dist/assets/index-P_DTM3OR.js": "ddf1c6e4e628dd86db1c3f8bc4abfc9762832565802dbdce9a5febf04ef3ccb4"
+    },
+    "runs": [
+      {
+        "id": "RUN-20261215-03-offline-phase3-r01",
+        "desktop": {
+          "run": 1,
+          "readyMs": 176,
+          "workerMs": 297,
+          "cpuPercent": 0.6,
+          "rssMiB": 613
+        },
+        "chat": {
+          "switchMs": 115,
+          "inputMs": 15,
+          "sendMs": 34,
+          "receiveMs": 36,
+          "fps": 60,
+          "scrolledPx": 647
+        },
+        "storage": {
+          "run": 1,
+          "encrypted": true,
+          "originalSize": 659456,
+          "upgradeMs": 113.51,
+          "restartMs": 18.15,
+          "read": {
+            "medianMs": 0.299,
+            "p95Ms": 0.444
+          },
+          "search": {
+            "medianMs": 0.313,
+            "p95Ms": 0.637
+          },
+          "insert": {
+            "medianMs": 0.07,
+            "p95Ms": 0.093
+          },
+          "preview": {
+            "medianMs": 0.334,
+            "p95Ms": 1.114
+          }
+        }
+      },
+      {
+        "id": "RUN-20261215-03-offline-phase3-r02",
+        "desktop": {
+          "run": 2,
+          "readyMs": 185,
+          "workerMs": 302,
+          "cpuPercent": 0.6,
+          "rssMiB": 613.2
+        },
+        "chat": {
+          "switchMs": 114,
+          "inputMs": 16,
+          "sendMs": 33,
+          "receiveMs": 36,
+          "fps": 60,
+          "scrolledPx": 647
+        },
+        "storage": {
+          "run": 2,
+          "encrypted": true,
+          "originalSize": 659456,
+          "upgradeMs": 102.142,
+          "restartMs": 18.228,
+          "read": {
+            "medianMs": 0.274,
+            "p95Ms": 0.309
+          },
+          "search": {
+            "medianMs": 0.309,
+            "p95Ms": 0.525
+          },
+          "insert": {
+            "medianMs": 0.073,
+            "p95Ms": 0.108
+          },
+          "preview": {
+            "medianMs": 0.41,
+            "p95Ms": 1.658
+          }
+        }
+      },
+      {
+        "id": "RUN-20261215-03-offline-phase3-r03",
+        "desktop": {
+          "run": 3,
+          "readyMs": 175,
+          "workerMs": 280,
+          "cpuPercent": 0.6,
+          "rssMiB": 611.9
+        },
+        "chat": {
+          "switchMs": 115,
+          "inputMs": 17,
+          "sendMs": 31,
+          "receiveMs": 35,
+          "fps": 60,
+          "scrolledPx": 647
+        },
+        "storage": {
+          "run": 3,
+          "encrypted": true,
+          "originalSize": 659456,
+          "upgradeMs": 104.661,
+          "restartMs": 18.506,
+          "read": {
+            "medianMs": 0.295,
+            "p95Ms": 0.406
+          },
+          "search": {
+            "medianMs": 0.312,
+            "p95Ms": 0.361
+          },
+          "insert": {
+            "medianMs": 0.059,
+            "p95Ms": 0.1
+          },
+          "preview": {
+            "medianMs": 0.37,
+            "p95Ms": 1.746
+          }
+        }
+      }
+    ]
+  },
+  "median": {
+    "phase2": {
+      "readyMs": 169,
+      "workerMs": 281,
+      "cpuPercent": 0.4,
+      "rssMiB": 675.6,
+      "switchMs": 115,
+      "inputMs": 16,
+      "sendMs": 33,
+      "receiveMs": 35,
+      "fps": 60,
+      "upgradeMs": 0.399,
+      "restartMs": 0.315,
+      "searchMs": 0.276,
+      "readMs": 0.112,
+      "insertMs": 0.016,
+      "previewMs": 0.456
+    },
+    "phase3": {
+      "readyMs": 176,
+      "workerMs": 297,
+      "cpuPercent": 0.6,
+      "rssMiB": 613,
+      "switchMs": 115,
+      "inputMs": 16,
+      "sendMs": 33,
+      "receiveMs": 36,
+      "fps": 60,
+      "upgradeMs": 104.661,
+      "restartMs": 18.228,
+      "searchMs": 0.312,
+      "readMs": 0.295,
+      "insertMs": 0.07,
+      "previewMs": 0.37
+    }
+  },
+  "maxAllowed": {
+    "readyMs": 3000,
+    "workerMs": 3000,
+    "cpuPercent": 2,
+    "rssMiB": 743.16,
+    "switchMs": 150,
+    "inputMs": 50,
+    "sendMs": 100,
+    "receiveMs": 200
+  },
+  "minFps": 55,
+  "checks": {
+    "readyMs": true,
+    "workerMs": true,
+    "cpuPercent": true,
+    "rssMiB": true,
+    "switchMs": true,
+    "inputMs": true,
+    "sendMs": true,
+    "receiveMs": true,
+    "fps": true
+  },
+  "harness": {
+    "jc-bench.py": "ea46fa3fdc7a08c899e49cc6209ce3b1ebaa6b9a57a3751719dc3672e8903d1e",
+    "jc-chat-bench.mjs": "6e58c1a639f618017e6a699880c1d290485172d42993a8fad4016b4c29a3c950",
+    "jc-chat-bench.sh": "688d52f60737d6b74a11ba2b5b653f30e28866c714c81ea3042e66699f365496",
+    "jc-storage-bench.ts": "883b2eac5c3b7c6a2135a56caba486bead7aad53b53e41de66807c1c3b589ecf",
+    "jc-compare.py": "ce1158690741b068d5200d5458f5fdecb54c8bb3a2a405873bcb48badbf8b240"
+  }
+}
