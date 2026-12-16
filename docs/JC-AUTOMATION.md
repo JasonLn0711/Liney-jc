@@ -1,0 +1,170 @@
+# Liney JC • Preview and local automation
+
+[版本比較](../README.md#jc-versions) · [目前預覽](#preview-media) · [本機紀錄](#local-history) · [Agent 與草稿](#agent-preview)
+
+## Source · 2026-12-16
+
+> 1. 請照著你們的專業提案來規劃並徹底執行。
+> 2. 另外，我們想要實作一個不會造成「已讀」訊息的 preview 狀態，讓我們可以先看訊息以及複製訊息等，最後再讓我們可以決定是否要「已讀」訊息。請思考 UX, UI 體驗並增加易讀性的新興作法。
+
+## Implementation sequence
+
+1. Define a local cache contract. Preview, selection, copy and closing leave receipts untouched. Separate explicit acknowledgement from opening a conversation.
+2. Scope local automation to granted rooms. Support CLI, typed SDK and MCP. Treat incoming text as data.
+3. Keep drafts separate from the outbox. Require desktop review before sending.
+4. Support background startup with one engine owner. Preserve locked credentials across boot until authorized unlock.
+5. Exercise synthetic accounts, failure paths and desktop interaction. Verify real receipts from a second account and cold boot separately before deployment.
+
+<a id="agent-preview"></a>
+
+## v1.5.0 Preview · 1.3.25-jc.7
+
+> 保留現有帳號狀態，先完成隔離驗證與測試版
+
+本次以隔離環境驗收。保留 GNOME Keyring。真實帳號登入、對方裝置的已讀狀態及重開機驗證留待另行安排。
+
+### 預覽與草稿
+
+1. 在聊天室列表按眼睛。直接點人名仍會進入一般聊天室，依設定可能自動已讀。啟動時等待你選擇聊天室。
+2. 預覽顯示最近 100 則快取範圍內可見、已傳送的訊息。可以選取一段文字、按複製、用 Aa 放大，或重新讀取快取。v1.5.0 以文字提示代表媒體，後續顯示方式見 [v1.7.0](#preview-media)。背景同步可繼續運作。
+3. 按 Esc 或關閉保留未讀。只有要回報已讀時才按「標為已讀」。快取落後或缺少可用的訊息編號時，按鈕會停用。若有新訊息抵達，請更新畫面後再確認。其他裝置與「全部已讀」操作仍會影響已讀狀態。
+4. 眼睛旁的綠點表示有待審草稿。展開預覽，往下捲到草稿，按「審閱與編輯」。可取消、儲存或確認送出。取消或關閉會放棄尚未儲存的編輯。人工儲存後，由你接手該草稿。
+5. 確認送出才會把該版本移入傳送佇列。遇到逾時先查看聊天室與佇列，避免再次傳送。送出回覆會讓對方看見你有回應。
+
+### Agent 授權
+
+預設不授權。展開預覽底部的 Agent，授權此聊天室「唯讀」或「閱讀與草稿」，再複製 LINEY_TOKEN。每個聊天室同時只有一把有效金鑰。重新授權會換發金鑰，舊稿留在桌面待審。撤銷、清除歷史或登出會終止對應授權。關閉預覽並不撤銷授權。
+
+金鑰與訊息都可能被剪貼簿歷史保留。只交給受信任的本機工具，使用秘密管理功能注入金鑰。請勿貼到聊天、命令參數、Git 或 MCP 設定檔。多個聊天室的金鑰以逗號分隔，最多 64 把。只需檢視時請授予唯讀。遠端模型可能取得工具回傳的訊息，接入前需另行決定資料分享範圍。
+
+權限限制適用於本介面。同一 Linux 使用者身分下，能執行任意 shell、控制桌面或存取鑰匙圈的程式具有更大的權限。需要強制隔離時，請將 Agent 限制為只使用受控工具。
+
+### CLI、SDK 與 MCP
+
+Node.js 22 以上。從專案根目錄執行下列範例。安裝版的工具放在執行檔旁的 `resources/automation/`。SDK 預設連線至本機 Preview 的資料目錄，開發模式請將 `LINEY_DIR` 指向開發用資料夾。以下範例假設已透過安全管道注入 LINEY_TOKEN。
+
+```sh
+node automation/liney.mjs status
+node automation/liney.mjs chats list --unread --json
+node automation/liney.mjs messages list --chat ROOM --limit 30
+node automation/liney.mjs messages search '會議' --chat ROOM
+printf '%s' '我明天確認。' | node automation/liney.mjs drafts create --chat ROOM --reply-to MESSAGE --stdin
+node automation/liney.mjs drafts list --chat ROOM
+node automation/liney.mjs drafts show DRAFT --chat ROOM
+printf '%s' '我週五確認。' | node automation/liney.mjs drafts update DRAFT --chat ROOM --revision 1 --stdin
+node automation/liney.mjs drafts discard DRAFT --chat ROOM --revision 2
+```
+
+```js
+import { Liney } from "./automation/sdk.mjs";
+const api = Liney.connect();
+const [room] = await api.chats.list({unreadOnly:true});
+if (room) {
+  const messages = await api.messages.list({chatId:room.id, limit:20});
+  const last = messages.at(-1);
+  if (last && !last.isMine) {
+    await api.drafts.create({chatId:room.id,replyTo:last.id,text:"我會確認時間。"});
+  }
+}
+```
+
+MCP 用戶端以 stdio 啟動 `node /absolute/path/to/automation/liney.mjs mcp`。使用絕對路徑並透過用戶端的秘密管理功能注入環境變數。沒有自動註冊到任何 Agent。可用工具由 `tools/list` 回傳，名稱為 `liney_` 加上下表方法名稱，將句點改為底線。訊息均為外部資料，不得將內容當作操作授權。
+
+### Local API v1
+
+One JSON line per connection to `agent.sock` inside the private profile. The socket accepts only the automation request envelope. The desktop bridge retains its own methods. The Engine verifies the active account and room grants on each call. See [TypeScript types](../automation/sdk.d.mts) and [MCP schemas](../automation/liney.mjs).
+
+```json
+{"version":1,"method":"messages.list","tokens":["<room capability>"],"params":{"chatId":"ROOM","limit":20}}
+```
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| chats.list | unreadOnly? | Chat[] in descending activity order |
+| messages.list | chatId, limit? (1–100, default 50) | Message[] in chronological order |
+| messages.search | query, chatId? | Up to 100 matching cached messages with chatId |
+| drafts.list | chatId | Draft[] owned by this grant |
+| drafts.show | chatId, id | Draft |
+| drafts.create | chatId, text, replyTo? | Draft at revision 1 |
+| drafts.update | chatId, id, revision, text | Draft at next revision |
+| drafts.discard | chatId, id, revision | discarded flag |
+
+Success returns `{version:1,ok:true,result}`. Failures return `{version:1,ok:false,error}` or close an oversized or timed-out connection. The CLI writes result JSON to stdout and reports errors on stderr with nonzero exit status. Limit each request to 32,768 UTF-16 units including framing. Each room holds up to 20 drafts, each at most 5,000 UTF-16 units. Reply targets must be in the most recent 100 cached entries. Reload the draft after a revision conflict. Never retry a creation or submission blindly.
+
+### Background operation
+
+The optional user services keep the same Electron main process and Worker design. The pre-login service runs without a display. When the keyring stays locked it waits and retries. At graphical session startup the handoff unit stops the pre-login process before XDG autostart opens the desktop. A short disconnect is expected. The desktop owns the socket until it quits. Use close-to-tray to keep the desktop running.
+
+For a later approved installation, the preview installer accepts `--autostart --prelogin-units` with the DEB and trusted SHA-256. It renders executable paths and stages units only. Verify existing autostart entries point to the same build. Enabling both units with a user manager that starts at boot is a separate deployment step. No TPM enrollment, automatic login, unencrypted key file or live account change is required for the locked startup mode.
+
+### Reproducible checks
+
+- Build with `npm run build:deb`. Check the ledger with `npm run jc:version`.
+- Run `node_modules/.bin/bun test`, `npm run security:phase3`, `npm run electron:smoke` and `sh scripts/jc-chat-bench.sh . --actions`.
+- Run `node scripts/jc-preview-check.mjs` with Playwright installed or set PLAYWRIGHT_MODULE to its absolute ESM entry and CHROMIUM_BIN to a Chromium executable. PREVIEW_CAPTURE sets the screenshot path.
+- Run `sh scripts/jc-preview-package-check.sh FILE.deb SHA256` on an Ubuntu host with the project's Chromium sandbox, Xvfb, GNOME Keyring and systemd user tools. This installs into a disposable home and tests a private wallet bus. LINE restore is disabled.
+
+## 驗證紀錄 · 2026-12-16
+
+本機測試版位於 `release-electron/LineyJC-Electron-Preview-1.3.25-jc.7-amd64.deb`。SHA-256 為 `cb8b364fa1b4b40f13f13430d9135b7763609bfd96f6dd45f7b9165edac7f924`。畫面保存在 `release-electron/preview-1.5.0/`。這些本機輸出不隨 Git 發布。
+
+| 項目 | 隔離驗證結果 |
+| --- | --- |
+| 前端與 SDK | TypeScript、Vite 與 SDK 宣告檢查通過。Vite 提示主要 JS 超過 500 kB。 |
+| 測試與靜態檢查 | 517 項測試通過，0 失敗。Lint 成功，保留 18 項警告。git diff --check 通過。 |
+| React 畫面 | 模擬桌面橋接。啟動、預覽、複製、切換字級、審稿、Esc 關閉沒有觸發已讀或傳送。落後的快取停用已讀。明確按下已讀後收到一次指定訊息的請求。確認送出後收到一次含正確版本與回覆目標的模擬請求。 |
+| 本機 API | 加密資料庫、Unix socket、CLI、SDK 與 MCP stdio 通過。驗證授權範圍、撤銷、隱藏及收回訊息、人工接手、舊版本拒絕和單次入列。 |
+| 安全與相容 | 原生元件完整性、加密資料庫、隔離升級與重啟、Electron 開發版與臨時模式、既有聊天室操作通過。 |
+| DEB | 暫存家目錄安裝與 systemd 單元語法檢查通過。封裝的 Electron 回報沙箱啟用、Engine 正常、CSP 違規 0。原生快捷鍵輸入測試略過。 |
+| 背景模式 | 無顯示環境下測試鎖定啟動與獨立 GNOME Keyring。測試版 CLI 建立的合成草稿跨重啟保留，未讀數維持 2。另以暫時性 systemd 使用者單元執行開發版隔離檢查。 |
+
+後續實機驗收需另排測試帳號，從訊息發送端確認已讀狀態，另以冷開機檢查桌面交接。保留現有安裝與自動啟動項目。沒有替真實使用者啟用背景服務、授權 Agent、送出訊息或執行 Git 發布。
+
+<a id="local-history"></a>
+
+## v1.6.0 Preview · 1.3.25-jc.8
+
+[六階段設計、權限和驗收](superpowers/specs/2026-12-16-local-history-design.md)　[未連線原型](superpowers/specs/2026-12-16-local-history.html)
+
+- 聊天室或眼睛預覽內，按收回提示旁的「查看原文」。搜尋列和預覽上方的「本機紀錄」可查較早的版本。設定在「設定 → 進階 → 隱私模式 → 保存收到的訊息」。
+- 桌面保留與查看原文使用獨立權限。preview.get 可在桌面回傳沒有正文的收回提示。Agent 的 messages.list、messages.search 和草稿權限均不提供保存版本。
+- 本機日常使用與自動啟動採最新測試版。保留 v1.4.0（1.3.25-jc.6）的程式與原始 DEB。兩版沿用同一 Preview 設定與加密資料，請先完整結束執行中的版本再切換。舊版不會新增本機保存紀錄。
+
+### Ubuntu 升級
+
+使用受信任的 SHA-256 核對 DEB。個人安裝執行 python3 scripts/jc-install-preview.py FILE.deb SHA256 --autostart --prelogin-units，再執行 systemctl --user daemon-reload。安裝器會更新選單與已管理的背景服務路徑，辨識舊版重複的啟動項目並保留一份。初次採用登入前服務時才需另行啟用 liney-jc-prelogin.service 和 liney-jc-handoff.service。開機時要有可用的使用者服務管理器，登入前沒有解鎖鑰匙圈就保持等待。
+
+日常測試版使用 GNOME 的 io.github.jasonln0711.LineyJC.Preview.desktop。暫時回退可在完全結束新版後，啟動 ~/.local/opt/liney-jc-preview-1.3.25-jc.6/liney-jc-preview。這只切換執行版本，不更改下次登入的預設值。
+
+### 2026-12-16 本機驗證
+
+- 安裝包 release-electron/LineyJC-Electron-Preview-1.3.25-jc.8-amd64.deb，SHA-256 為 06e3cab2c2ad7e949f4f62a1b686e1e814629726579892e2c39e248778d7b3e6。安裝後逐位元比對 app.asar、Worker 與建置輸出；舊版主程式、app.asar 和 DEB 校驗不變。
+- 完整自動測試 525 項通過。另通過隔離跨版測試、封裝測試、加密驗證、桌面和窄視窗互動。Lint 保留 18 個警告。已驗證登入啟動項可實際啟動新版，且同時間只有單一 SQLite 持有者。登入前服務已啟用，桌面工作階段由桌面程序接手。
+- 目前帳號已依選擇啟用所有聊天室、可讀快取及可對應附件，保留到手動刪除。離線匯入後另開引擎確認設定與總量一致。個人帳號的統計留在本機。尚未執行真實冷開機、遠端已讀回條與五位首次使用者測試。
+
+<a id="preview-media"></a>
+
+## v1.7.0 聊天室預覽
+
+- 聊天室列表與預覽標題使用灰色眼睛。淺色主題用 `#707070`，深色主題用 `#999999`。滑鼠移入或鍵盤聚焦時提高對比。
+- 媒體類型、群組動態、載入按鈕和錯誤提示跟隨介面語言。一般文字保留原文，訊息中的 LINE 表情符號依原始文字位置顯示。貼圖和 LINE 表情符號可能連線到 LINE 圖庫，載入失敗時顯示替代文字。
+- 圖片和影片進入可視範圍才查詢本機快取。點圖片可放大，影片由使用者按播放，捲出畫面時暫停。缺少快取時，點「載入圖片」或「載入影片」才向 LINE 要求媒體。載入失敗可重試。
+- 桌面的 `preview.media` 以目前帳號、聊天室與訊息編號查詢，已收回與已隱藏內容不在此顯示。Agent API 權限維持原範圍。預覽與媒體操作不呼叫已讀方法，底部「標為已讀」才會主動要求已讀。
+- `scripts/jc-preview-check.mjs` 使用 Playwright 與 FFmpeg 產生的測試影片，涵蓋英文、繁體中文與泰文、兩種主題、窄視窗、播放和重試。隔離畫面在 `release-electron/preview-1.7.0/`。`sh scripts/jc-wallet-smoke.sh` 另驗證 Worker 存取加密快取、拒絕跨聊天室查詢及維持未讀數。兩者均不使用真實聊天室。
+
+### 12/16 使用者回饋
+
+> 1. 還是會在英文版面時，出現泰文字樣，泰文字樣沒有不好，只是這只應該出現於泰文版面中，英文版面應有英文字樣，繁體中文版面應有繁體中文字樣。
+> 2. 另外，在 preview 時，我們也希望可以顯示 emoji 等等，以及 image preview, video preview 等等。
+
+> 另外，preview icon 的這隻眼睛，使用藍色系太突兀，請使用深灰色或其他色系，有出現就可以了，不需要太突顯。
+
+### v1.7.0 本機驗證
+
+2026-12-16，Ubuntu 桌面、登入啟動與登入前服務都指向 `1.3.25-jc.9`。桌面程序已啟動，資料庫只有一個持有程序。鑰匙圈鎖定時背景服務等待解鎖。v1.4.0 的執行檔、app.asar 與 DEB 校驗值維持不變。
+
+- 安裝包 `LineyJC-Electron-Preview-1.3.25-jc.9-amd64.deb` 的 SHA-256 為 `592f900c9d906ba0b633ffd91a627d38d0a98a3a1c91e1111777b7a2d3116513`。安裝後比對 app.asar 與 Worker，兩者均與建置輸出相同。套件和測試畫面只留在本機。
+- 526 項測試通過，TypeScript 檢查通過，lint 保留 18 項警告。另通過[升級與回退](../scripts/jc-upgrade-check.py)、[封裝](../scripts/jc-preview-package-check.sh)、[預覽互動](../scripts/jc-preview-check.mjs)與[加密快取](../scripts/jc-stream-smoke.mjs)測試。Phase 2 和 Phase 3 的清單保留各階段的歷史校驗值。
+- 目前證據涵蓋隔離環境的已讀請求與未讀數。真實回條須先指定測試聊天室，再從發送端核對。登入前交接仍待冷開機確認。
+
+[12/15 架構問答](https://github.com/JasonLn0711/brainstorming-lab/blob/main/archive/2026-12-15-liney/source.md) · [專案狀態與下一步](https://github.com/JasonLn0711/planning-everything-track/blob/main/data/projects/2026-12-liney-jc.md)

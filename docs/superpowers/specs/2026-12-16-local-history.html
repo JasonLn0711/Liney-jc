@@ -1,0 +1,874 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <title>Liney JC · 本機紀錄互動原型</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #ebf0f3;
+      --paper: #fff;
+      --well: #f4f7f8;
+      --ink: #192c36;
+      --muted: #536978;
+      --line: #dce5e9;
+      --green: #00634b;
+      --mint: #e1f6ec;
+      --gold: #87510c;
+      --cream: #fff6df;
+      --body: 16px;
+    }
+    :root.dark {
+      color-scheme: dark;
+      --bg: #0b1219;
+      --paper: #18232e;
+      --well: #111b24;
+      --ink: #eef4f8;
+      --muted: #acbdca;
+      --line: #354451;
+      --green: #84e9c1;
+      --mint: #153f37;
+      --gold: #ffd293;
+      --cream: #3a3022;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font:
+        15px/1.6 system-ui,
+        "Noto Sans CJK TC",
+        sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      border-radius: 10px;
+      padding: 8px 12px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      min-height: 40px;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 550;
+    }
+    button:hover,
+    button[aria-pressed="true"] {
+      color: var(--green);
+      background: var(--mint);
+    }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    summary:focus-visible {
+      outline: 3px solid #448ce1;
+      outline-offset: 2px;
+    }
+    button:disabled {
+      opacity: 0.65;
+      cursor: default;
+    }
+    header,
+    footer,
+    .row,
+    nav,
+    .meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .push {
+      margin-left: auto;
+    }
+    header,
+    footer {
+      max-width: 1160px;
+      margin: auto;
+      padding: 16px 4px;
+    }
+    header strong {
+      letter-spacing: -0.4px;
+      font-size: 19px;
+    }
+    header small,
+    footer,
+    small,
+    time,
+    .meta,
+    .note {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      background: #19ba7a;
+      border-radius: 50%;
+      margin-right: 6px;
+    }
+    main {
+      max-width: 1160px;
+      margin: auto;
+      display: grid;
+      grid-template-columns: 1fr;
+      height: min(780px, calc(100dvh - 146px));
+      min-height: 540px;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      overflow: hidden;
+      background: var(--paper);
+      box-shadow: 0 15px 50px #1427350c;
+    }
+    section,
+    aside {
+      display: flex;
+      min-height: 0;
+      flex-direction: column;
+      min-width: 0;
+    }
+    main.show {
+      grid-template-columns: minmax(0, 1.32fr) minmax(360px, 1fr);
+    }
+    aside {
+      display: none;
+      border-left: 1px solid var(--line);
+    }
+    .top {
+      padding: 19px 22px;
+      border-bottom: 1px solid var(--line);
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1,
+    h2 {
+      font-size: 19px;
+    }
+    h3 {
+      font-size: 15px;
+    }
+    .avatar {
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      display: grid;
+      place-items: center;
+      font-weight: bold;
+      background: var(--mint);
+      color: var(--green);
+      flex-shrink: 0;
+    }
+    .tag {
+      display: inline-block;
+      padding: 4px 9px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--green);
+      background: var(--mint);
+    }
+    .feed {
+      background: var(--well);
+      padding: 20px 25px;
+      overflow: auto;
+      flex: 1;
+    }
+    .day {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .msg {
+      display: flex;
+      gap: 12px;
+      margin: 18px 0;
+      align-items: flex-start;
+    }
+    .bubble {
+      padding: 11px 15px;
+      border-radius: 0 15px 15px 15px;
+      background: var(--paper);
+      margin-top: 4px;
+      font-size: var(--body);
+      max-width: 40ch;
+      overflow-wrap: anywhere;
+    }
+    .mine {
+      justify-content: flex-end;
+    }
+    .mine .bubble {
+      background: var(--mint);
+      border-radius: 15px 0 15px 15px;
+    }
+    .mine .meta {
+      justify-content: flex-end;
+    }
+    .withdrawn {
+      border: 1px dashed var(--line);
+      color: var(--muted);
+      background: transparent;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .link {
+      border: 0;
+      padding: 5px 8px;
+      color: var(--green);
+      font-size: 14px;
+    }
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--green);
+      font-size: 13px;
+    }
+    .divider:before,
+    .divider:after {
+      content: "";
+      height: 1px;
+      background: var(--line);
+      flex: 1;
+    }
+    .bar {
+      padding: 13px 20px;
+      border-top: 1px solid var(--line);
+    }
+    .pane {
+      padding: 20px 22px;
+      overflow: auto;
+      flex: 1;
+    }
+    .pane > * + * {
+      margin-top: 16px;
+    }
+    .notice {
+      padding: 11px 14px;
+      border-radius: 10px;
+      color: var(--gold);
+      background: var(--cream);
+      font-size: 14px;
+    }
+    .original {
+      padding: 17px 18px;
+      background: var(--well);
+      border-radius: 12px;
+      border-left: 3px solid var(--green);
+      line-height: 1.85;
+      font-size: var(--body);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      user-select: text;
+    }
+    .danger {
+      color: #bd4141;
+    }
+    .dark .danger {
+      color: #ffa6a6;
+    }
+    .details {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 18px;
+      font-size: 14px;
+    }
+    .details span:nth-child(odd) {
+      color: var(--muted);
+    }
+    .card {
+      text-align: left;
+      display: block;
+      width: 100%;
+      padding: 14px;
+    }
+    .card small {
+      display: block;
+    }
+    .card span {
+      float: right;
+    }
+    .wide {
+      width: 100%;
+    }
+    .pane[hidden] {
+      display: none;
+    }
+    .stamp {
+      font-variant-numeric: tabular-nums;
+    }
+    .hint {
+      font-size: 14px;
+      color: var(--muted);
+    }
+    #toast {
+      color: var(--green);
+      font-weight: 600;
+    }
+    dialog {
+      width: min(420px, 92vw);
+      background: var(--paper);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 24px;
+    }
+    dialog::backdrop {
+      background: #101b2d77;
+    }
+    dialog p {
+      margin: 14px 0;
+    }
+    body {
+      padding: 0 24px;
+    }
+    footer {
+      justify-content: space-between;
+    }
+    summary {
+      cursor: pointer;
+    }
+    .top small {
+      display: block;
+    }
+    .meta b {
+      color: var(--ink);
+    }
+    .selected .withdrawn {
+      border-color: var(--green);
+      background: var(--mint);
+    }
+    .selected .link {
+      background: var(--paper);
+    }
+    #close {
+      font-size: 14px;
+    }
+    @media (max-width: 820px) {
+      body {
+        padding: 0 10px;
+      }
+      main {
+        display: flex;
+        height: calc(100dvh - 160px);
+        min-height: 480px;
+      }
+      section,
+      aside {
+        width: 100%;
+      }
+      aside {
+        display: none;
+      }
+      main.show aside {
+        display: flex;
+        border: 0;
+      }
+      main.show section {
+        display: none;
+      }
+      header {
+        gap: 7px;
+        padding: 10px 2px;
+      }
+      header small {
+        order: 4;
+        width: 100%;
+      }
+      .top,
+      .pane,
+      .feed {
+        padding: 14px;
+      }
+      .msg {
+        gap: 8px;
+      }
+      .avatar {
+        width: 33px;
+        height: 33px;
+      }
+      .bar {
+        padding: 11px;
+      }
+      .top button {
+        font-size: 14px;
+      }
+      footer {
+        padding: 8px 0;
+      }
+      .withdrawn {
+        gap: 6px;
+      }
+    }
+    .feed {
+      padding: 14px clamp(16px, 5vw, 72px);
+    }
+    .msg {
+      margin: 14px 0;
+    }
+    .inline {
+      max-width: 42ch;
+      background: var(--paper);
+      padding: 12px 16px;
+      border-radius: 12px;
+      margin: 6px 0;
+      border-left: 3px solid var(--gold);
+    }
+    .inline p {
+      font-size: var(--body);
+      line-height: 1.75;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      user-select: text;
+      margin: 5px 0;
+    }
+    .inline b {
+      font-size: 13px;
+      color: var(--gold);
+    }
+    .inline button {
+      min-height: 32px;
+    }
+    .inline .meta {
+      gap: 5px;
+    }
+    .msg > div:last-child {
+      min-width: 0;
+    }
+    #missing {
+      color: var(--muted);
+      background: none;
+      font-weight: 400;
+    }
+    #anchor .withdrawn {
+      gap: 8px;
+      padding: 5px 12px;
+    }
+    .feed {
+      scroll-padding: 10px;
+    }
+    main:not(.show) .feed {
+      padding-inline: max(16px, calc((100% - 770px) / 2));
+    }
+    header,
+    footer,
+    main {
+      max-width: 1080px;
+    }
+    @media (max-width: 820px) {
+      .feed {
+        padding: 12px;
+      }
+      .msg .withdrawn {
+        padding: 6px 10px;
+        font-size: 14px;
+        gap: 3px;
+      }
+      .inline {
+        padding: 10px;
+      }
+      .msg .link {
+        padding: 4px;
+      }
+      .msg .bubble {
+        max-width: 100%;
+      }
+      .inline .meta {
+        display: block;
+      }
+      .top .push {
+        padding: 6px;
+      }
+      .tag {
+        font-size: 12px;
+      }
+    }
+  </style>
+  <header>
+    <strong><i class="dot"></i>Liney JC</strong><small>互動原型　/　虛構對話，未連線</small
+    ><button class="push" id="size" aria-pressed="false" aria-label="放大內文">Aa</button
+    ><button id="theme" aria-pressed="false">深色</button><button id="reset">重設</button>
+  </header>
+  <main id="layout">
+    <section aria-label="聊天室預覽">
+      <div class="top row">
+        <div class="avatar">研</div>
+        <div>
+          <h1>週五讀書會</h1>
+          <small>4 位成員 · 預覽不送出已讀</small>
+        </div>
+        <button class="push" id="browse">搜尋紀錄</button>
+      </div>
+      <div class="feed">
+        <div class="day">12 月 16 日　星期三</div>
+        <div class="msg">
+          <div class="avatar">安</div>
+          <div>
+            <div class="meta"><b>小安</b> 09:34</div>
+            <p class="bubble">這週我們換個地方討論好嗎？</p>
+          </div>
+        </div>
+        <div class="msg mine">
+          <div>
+            <div class="meta">09:36</div>
+            <p class="bubble">好，我會帶上次整理的筆記。</p>
+          </div>
+        </div>
+        <div class="divider">未讀訊息</div>
+        <div class="msg" id="anchor">
+          <div class="avatar">安</div>
+          <div>
+            <div class="meta"><b>小安</b> 09:41</div>
+            <div class="bubble withdrawn">
+              <span>↶　對方已收回訊息</span
+              ><button class="link" id="reveal" aria-expanded="false" aria-controls="inline">查看原文</button>
+            </div>
+            <div class="inline" id="inline" hidden>
+              <div class="meta"><b>收回前的內容</b>　09:43 收到收回通知</div>
+              <p id="inlineText" dir="auto"></p>
+              <div class="row">
+                <button class="link" id="quickCopy">複製原文</button><small role="status" id="copied"></small
+                ><button class="link push" id="more">查看詳情</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="msg">
+          <div class="avatar">安</div>
+          <div>
+            <div class="meta"><b>小安</b> 09:44</div>
+            <p class="bubble">更正，這週五是下午三點，在圖書館二樓。請以這則為準！</p>
+          </div>
+        </div>
+        <div class="msg">
+          <div class="avatar">禾</div>
+          <div>
+            <div class="meta"><b>阿禾</b> 09:46</div>
+            <div class="bubble withdrawn">
+              <span>↶　對方已收回訊息</span><button class="link" id="missing">未保存原文</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="bar row">
+        <span class="tag">保留未讀</span><small>本機快取</small
+        ><button id="settings" class="push">保存設定</button>
+      </div>
+    </section>
+    <aside aria-label="本機紀錄" id="side">
+      <div class="top row">
+        <div>
+          <h2 id="title" tabindex="-1">本機紀錄</h2>
+          <small>週五讀書會 · 僅限這台電腦</small>
+        </div>
+        <button class="push" id="close">收起</button>
+      </div>
+      <div class="pane" id="index">
+        <label for="search">搜尋此聊天室的本機紀錄</label>
+        <input class="wide" id="search" type="search" placeholder="輸入人名、日期或訊息關鍵字" />
+        <div class="row">
+          <select id="filter" aria-label="篩選紀錄">
+            <option value="all">全部紀錄</option>
+            <option value="revoked">已收回</option>
+            <option value="edited">曾編輯</option></select
+          ><small class="push" id="total"></small>
+        </div>
+        <p class="hint">清單只列出傳送者與時間。點選一筆才會顯示內容。</p>
+        <div id="results"></div>
+      </div>
+      <div class="pane" id="detail" hidden>
+        <div class="row">
+          <button class="link" id="back">← 全部紀錄</button><span class="tag push" id="state"></span>
+        </div>
+        <div class="notice" id="warning"></div>
+        <div class="meta"><b id="sender"></b><time id="sent"></time></div>
+        <p class="original" id="text" dir="auto"></p>
+        <div class="row">
+          <button id="copy">複製文字</button><button id="versions" hidden>較早版本</button
+          ><button class="push" id="jump">回到對話</button>
+        </div>
+        <div class="details stamp" id="times"></div>
+        <p class="hint">顯示本機當時收到的內容。複製後，文字可能留在系統剪貼簿。</p>
+        <button id="remove" class="danger">刪除此筆本機紀錄</button>
+      </div>
+      <div class="pane" id="empty" hidden>
+        <h3>這台電腦沒有原文</h3>
+        <p>第一次同步時，這則訊息已被收回。只收到收回標記，無法顯示原文。</p>
+        <button id="return">回到對話</button>
+      </div>
+      <div class="pane" id="prefs" hidden>
+        <h3>保存收到的訊息</h3>
+        <p class="hint">此原型示範啟用後的狀態。設定只影響示範畫面，重新整理即重設。</p>
+        <label><input id="enabled" type="checkbox" checked style="min-height: 0" /> 保存此聊天室的本機紀錄</label>
+        <p>包括對方稍後編輯或收回的內容。關閉後停止新增，已保存的紀錄仍會保留。</p>
+        <label for="period">保存期限</label
+        ><select class="wide" id="period">
+          <option>直到我刪除</option>
+          <option>365 天</option>
+          <option>90 天</option>
+          <option>30 天</option>
+        </select>
+        <p class="notice">一般預覽、通知、匯出和 AI 助理都看不到已收回的原文。</p>
+        <button id="done">完成</button>
+      </div>
+      <div class="bar"><small role="status" id="toast">查看本機紀錄不會送出已讀。</small></div>
+    </aside>
+  </main>
+  <footer>
+    <span>試試看　09:41 的「查看原文」與 09:46 的「未保存原文」</span><span>Esc 收起 · 重新整理復原範例</span>
+  </footer>
+  <dialog id="confirm">
+    <h2>刪除這筆本機紀錄？</h2>
+    <p>正式版本會一併移除所有保存版本，對話中的收回提示仍會保留。本原型只刪除示範資料。</p>
+    <form method="dialog" class="row">
+      <button value="cancel" autofocus>取消</button><button value="delete" class="danger push">刪除紀錄</button>
+    </form>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const records = [
+      {
+        name: "小安",
+        date: "12/16",
+        sent: "09:44",
+        at: "09:44:03",
+        kind: "normal",
+        versions: ["更正，這週五是下午三點，在圖書館二樓。請以這則為準！"],
+      },
+      {
+        name: "小安",
+        date: "12/16",
+        sent: "09:41",
+        at: "09:41:08",
+        kind: "revoked",
+        event: "09:43:21",
+        versions: ["這週五下午兩點，圖書館三樓討論室見。\n我先訂一間四人座。"],
+      },
+      {
+        name: "阿禾",
+        date: "12/15",
+        sent: "17:12",
+        at: "17:12:15",
+        kind: "edited",
+        event: "17:14:02",
+        versions: ["我會帶最新版的閱讀清單。", "我會帶上週的閱讀清單。"],
+      },
+    ];
+    const labels = { normal: "已保存", revoked: "已收回", edited: "曾編輯" };
+    let active,
+      version = 0,
+      trigger = $("browse");
+    function fold() {
+      $("inline").hidden = true;
+      $("inlineText").textContent = "";
+      $("reveal").setAttribute("aria-expanded", "false");
+      if (!$("reveal").disabled) $("reveal").textContent = "查看原文";
+      $("copied").textContent = "";
+    }
+    function panel(id, label) {
+      fold();
+      $("layout").classList.add("show");
+      $("side").hidden = false;
+      $("side").style.display = "flex";
+      $("layout").style.gridTemplateColumns = "";
+      $("title").textContent = label;
+      for (const node of document.querySelectorAll(".pane")) node.hidden = node.id !== id;
+      if (id !== "detail") $("text").textContent = "";
+      $("anchor").classList.toggle("selected", id === "detail" && active === records[1]);
+      $("toast").textContent = "查看本機紀錄不會送出已讀。";
+      $(id).scrollTop = 0;
+      $("title").focus();
+    }
+    function closePanel() {
+      $("layout").classList.remove("show");
+      $("side").style.display = "none";
+      $("layout").style.gridTemplateColumns = "1fr";
+      $("anchor").classList.remove("selected");
+      $("text").textContent = "";
+      $("search").value = "";
+      $("filter").value = "all";
+      (trigger.disabled ? $("browse") : trigger).focus();
+    }
+    function list() {
+      const q = $("search").value.trim().toLowerCase(),
+        f = $("filter").value;
+      const matches = records.filter(
+        (r) =>
+          !r.deleted &&
+          (f === "all" || r.kind === f) &&
+          [r.name, r.date, r.sent, ...r.versions].some((x) => x.toLowerCase().includes(q)),
+      );
+      $("total").textContent = matches.length + " 筆";
+      $("results").replaceChildren();
+      if (!matches.length) $("results").textContent = "找不到符合的本機紀錄。";
+      for (const r of matches) {
+        const b = document.createElement("button");
+        b.className = "card";
+        b.style.marginBottom = "10px";
+        const tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = labels[r.kind];
+        const time = document.createElement("small");
+        time.textContent = r.date + "　" + r.sent + "　·　" + r.versions.length + " 個版本";
+        b.append(tag, r.name, time);
+        b.onclick = () => show(r);
+        $("results").append(b);
+      }
+    }
+    function show(r, v = 0) {
+      active = r;
+      version = v;
+      panel("detail", "紀錄詳情");
+      $("state").textContent = labels[r.kind];
+      $("warning").textContent =
+        r.kind === "revoked"
+          ? "對方已收回。這是收回前的內容，請以後續更正為準。"
+          : r.kind === "edited"
+            ? v
+              ? "編輯前的版本"
+              : "本機最後收到的版本"
+            : "此訊息已保存於本機。";
+      $("sender").textContent = r.name;
+      $("sent").textContent = r.date + "　" + r.sent;
+      $("text").textContent = r.versions[v];
+      $("jump").hidden = r === records[2];
+      $("versions").hidden = r.versions.length < 2;
+      $("versions").textContent = v ? "最新版本" : "較早版本";
+      $("times").replaceChildren();
+      for (const [name, value] of [
+        ["本機首次取得", r.at],
+        ["本機收到" + (r.kind === "edited" ? "編輯" : "收回") + "通知", r.event],
+      ]) {
+        if (value) {
+          const key = document.createElement("span"),
+            val = document.createElement("span");
+          key.textContent = name;
+          val.textContent = value;
+          $("times").append(key, val);
+        }
+      }
+    }
+    function openList() {
+      panel("index", "本機紀錄");
+      $("text").textContent = "";
+      list();
+    }
+    $("reveal").onclick = () => {
+      if (!$("inline").hidden) {
+        fold();
+        return;
+      }
+      trigger = $("reveal");
+      closePanel();
+      $("inlineText").textContent = records[1].versions[0];
+      $("inline").hidden = false;
+      $("reveal").textContent = "收起原文";
+      $("reveal").setAttribute("aria-expanded", "true");
+      const feed = document.querySelector(".feed"),
+        anchor = $("anchor").getBoundingClientRect();
+      const extra =
+        $("anchor").nextElementSibling.getBoundingClientRect().bottom - feed.getBoundingClientRect().bottom + 10;
+      if (extra > 0)
+        feed.scrollTop += Math.min(extra, Math.max(0, anchor.top - feed.getBoundingClientRect().top - 10));
+      $("anchor").scrollIntoView({ block: "nearest" });
+    };
+    $("more").onclick = () => show(records[1]);
+    $("quickCopy").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText($("inlineText").textContent);
+        $("copied").textContent = "已複製";
+      } catch {
+        $("copied").textContent = "請選取文字後複製";
+      }
+    };
+    $("missing").onclick = () => {
+      trigger = $("missing");
+      panel("empty", "保存狀態");
+    };
+    $("browse").onclick = () => {
+      trigger = $("browse");
+      openList();
+    };
+    $("settings").onclick = () => {
+      trigger = $("settings");
+      panel("prefs", "保存設定");
+    };
+    $("done").onclick = () => {
+      openList();
+      $("toast").textContent = $("enabled").checked
+        ? "示範保存期限：" + $("period").value
+        : "示範已停止新增。舊紀錄仍保留。";
+    };
+    $("return").onclick = $("close").onclick = closePanel;
+    $("jump").onclick = () => {
+      closePanel();
+      const node = active === records[1] ? $("anchor") : $("anchor").nextElementSibling;
+      node.scrollIntoView({ block: "center" });
+      node.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 300 });
+    };
+    $("back").onclick = openList;
+    $("versions").onclick = () => show(active, 1 - version);
+    $("search").oninput = $("filter").onchange = list;
+    $("copy").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText($("text").textContent);
+        $("toast").textContent = "已複製文字。";
+      } catch {
+        $("toast").textContent = "請選取文字，再按 Ctrl+C 複製。";
+      }
+    };
+    $("remove").onclick = () => {
+      $("confirm").returnValue = "";
+      $("confirm").showModal();
+    };
+    $("confirm").onclose = () => {
+      if ($("confirm").returnValue !== "delete") return;
+      active.deleted = true;
+      if (active === records[1]) {
+        $("reveal").disabled = true;
+        $("reveal").textContent = "本機紀錄已刪除";
+      }
+      $("text").textContent = "";
+      openList();
+      $("toast").textContent = "已移除示範紀錄。";
+    };
+    $("theme").onclick = () =>
+      $("theme").setAttribute("aria-pressed", document.documentElement.classList.toggle("dark"));
+    $("size").onclick = () => {
+      const large = $("size").getAttribute("aria-pressed") !== "true";
+      $("size").setAttribute("aria-pressed", large);
+      document.documentElement.style.setProperty("--body", large ? "20px" : "16px");
+    };
+    $("reset").onclick = () => location.reload();
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !$("confirm").open) {
+        if (!$("inline").hidden) {
+          fold();
+          $("reveal").focus();
+        } else if ($("layout").classList.contains("show")) closePanel();
+      }
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        fold();
+        if ($("layout").classList.contains("show")) closePanel();
+      }
+    });
+    list();
+  </script>
+</html>
