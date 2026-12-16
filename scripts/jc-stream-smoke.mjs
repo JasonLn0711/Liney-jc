@@ -36,6 +36,7 @@ execFileSync("bun",["-e",`
       text:"Hi (ok)",isMine:false,unsent:id==="555",raw:{contentMetadata:{STKID:"123",
         REPLACE:{sticon:{resources:[{S:3,E:7,productId:"123",sticonId:"001"}]}}}}});
   }
+  db.upsertMessage("default",{id:"777",chatId:"friend",kind:"dm",createdTime:Date.now(),isMine:true,text:"hello"});
   db.hideMessageForMe("default","room","dm","666");
   db.saveMedia("default","talk:111",process.env.IMAGE,"image/png",256);
   if(db.preview("default","room").messages.some(m=>"emoji" in m || "stickerUrl" in m)) throw Error();
@@ -66,6 +67,8 @@ try {
   assert((await read("ping",{})).pong);
   assert(!readFileSync(preview).includes(video.subarray(0,100)));
   assert(!readFileSync(attachment).includes(file));
+  assert.deepEqual(await read("forward.frequent",{ids:["room","friend"]}),["friend"]);
+  await assert.rejects(read("forward.frequent",{ids:[null]}));
   const room = () => read("preview.get",{chatId:"room"});
   const {messages}=await room();
   assert(messages.find(m=>m.id==="333").stickerUrl.includes("/123/"));

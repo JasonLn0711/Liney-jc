@@ -6652,6 +6652,18 @@ async function handle(request: any) {
     return;
   }
 
+  if (method === "forward.frequent") {
+    try {
+      const ids = request.params?.ids;
+      if (!parentPort || ACCOUNT_ID === "signed-out" || store.persistenceMode === "locked" ||
+          !Array.isArray(ids) || ids.length > 20000 || !ids.every(id => typeof id === "string" && id.length <= 128)) {
+        throw Error("Unavailable");
+      }
+      emit({ id, ok: true, result: database.frequentFriends(ACCOUNT_ID, ids) });
+    } catch { replyError(id, new Error("Frequent contacts unavailable")); }
+    return;
+  }
+
   // Scrolling through an unread preview never invokes the network media fallbacks.
   if(method==="preview.media"){
     try{

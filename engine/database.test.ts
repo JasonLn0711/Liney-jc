@@ -651,3 +651,36 @@ describe("E2EE pending recovery index", () => {
     expect(db.listHiddenItems(accountId, "friend")).toEqual([]);
   });
 });
+
+test("frequent friends rank by my share of valid messages over a rolling 72 hours", () => {
+  const db = new LineyDatabase(join(mkdtempSync(join(tmpdir(), "jc-ranking-")), "test.sqlite"));
+  const now = 1800000000000;
+  let n = 0;
+  const add = (chatId: string, mine: number, received: number, time = now, account = "a") => {
+    for (let i = 0; i < mine + received; i++) {
+      db.upsertMessage(account, { chatId, id: String(++n), createdTime: time, kind: "dm", isMine: i < mine, text: "sample" });
+    }
+  };
+  try {
+    add("one", 1, 0, now - 72 * 3600000);
+    add("one", 0, 6, now - 72 * 3600000 - 1);
+    add("nine", 9, 1);
+    add("half", 2, 2);
+    add("new", 1, 1);
+    add("old", 1, 1, now - 1000);
+    add("other", 1, 4);
+    add("unknown", 6, 0);
+    add("incoming", 0, 9);
+    add("future", 2, 0, now + 1);
+    add("other", 30, 0, now, "b");
+    add("hidden", 1, 0);
+    db.hideMessageForMe("a","hidden","dm",String(n));
+    for (const extra of [{unsent:true}, {status:"failed" as const}, {contentType:18}, {isOfficialAccount:true}, {text:" "}, {text:"\n\t　"}, {text:"ข้อความใหม่"}]) {
+      db.upsertMessage("a",{chatId:"invalid",id:String(++n),kind:"dm",createdTime:now,isMine:true,text:"x",...extra});
+    }
+    const ids = ["one","nine","half","new","old","other","incoming","future","hidden","invalid"];
+    expect(db.frequentFriends("a", ids, now)).toEqual(["one","nine","half","new","old"]);
+    expect(db.frequentFriends("a", ids.slice(6), now)).toEqual([]);
+    expect(db.frequentFriends("a", [], now)).toEqual([]);
+  } finally { db.close(); }
+});

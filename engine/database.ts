@@ -1699,6 +1699,26 @@ export class LineyDatabase {
     this.db.query("DELETE FROM agent_grants WHERE account_id=?").run(account);
   }
 
+  frequentFriends(account: string, ids: string[], now = Date.now()): string[] {
+    if (!ids.length) return [];
+    const rows = this.db.query(`
+      SELECT m.chat_id AS id FROM messages m
+      WHERE m.account_id = ? AND m.chat_id IN (SELECT value FROM json_each(?))
+        AND m.kind = 'dm' AND m.created_time BETWEEN ? AND ?
+        AND m.status = 'sent' AND m.unsent = 0 AND m.is_official_account = 0
+        AND m.content_type <> 18
+        AND (m.content_type <> 0 OR (length(trim(m.text, char(9,10,13,32,160,12288))) > 0 AND
+          (m.text NOT IN ('ข้อความใหม่','ข้อความเข้ารหัส — ไม่สามารถถอดรหัสได้')
+            OR (json_valid(m.raw_json) AND json_extract(m.raw_json,'$.text') = m.text
+              AND coalesce(json_extract(m.raw_json,'$.lineyE2eeDecodeError'),0) = 0))))
+        AND NOT EXISTS (SELECT 1 FROM hidden_messages h
+          WHERE h.account_id=m.account_id AND h.chat_id=m.chat_id AND h.kind=m.kind AND h.message_id=m.id)
+      GROUP BY m.chat_id HAVING MAX(m.is_mine) = 1
+      ORDER BY AVG(m.is_mine) DESC, SUM(m.is_mine) DESC, MAX(m.created_time) DESC, m.chat_id LIMIT 5
+    `).all(account, JSON.stringify(ids), now - 3 * 86400000, now) as {id:string}[];
+    return rows.map(row => row.id);
+  }
+
   preview(account: string, chatId: string, limit = 80, desktop=false) {
     const chat = this.db.query("SELECT name, kind, unread, last_message_time AS latest FROM chats WHERE account_id=? AND chat_id=?")
       .get(account, chatId) as {name:string;kind:ChatKind;unread:number;latest:number} | null;
