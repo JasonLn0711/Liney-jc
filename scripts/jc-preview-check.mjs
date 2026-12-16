@@ -19,8 +19,9 @@ try {
   const clip=execFileSync("ffmpeg",["-v","error","-f","lavfi","-i","testsrc2=size=240x136:rate=8","-t","1","-c:v","libvpx","-f","webm","pipe:1"]).toString("base64");
   await page.route("https://stickershop.line-scdn.net/**",route=>route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><circle cx="48" cy="48" r="44" fill="#ffcf50"/><path d="M29 35h6m26 0h6M26 55Q48 82 70 55" fill="none" stroke="#603315" stroke-width="7" stroke-linecap="round"/></svg>'}));
   await page.addInitScript((clip) => {
+    const guide=location.search.includes("guide");
     const lang=new URLSearchParams(location.search).get("fixture");
-    localStorage.setItem("liney.settings", JSON.stringify({ language: lang||"zh-TW" }));
+    localStorage.setItem("liney.settings", JSON.stringify({ language: guide ? "en" : lang||"zh-TW" }));
     const photo="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><rect width="320" height="180" fill="#bde4fc"/><circle cx="210" cy="60" r="34" fill="#ffe682"/><path fill="#487374" d="M0 127L95 42L260 180H0Z"/><path fill="#24816f" d="M0 172L215 89L320 143V180H0Z"/></svg>');
     const messages = Array.from({ length: 14 }, (_, i) => ({
       id: String(100 + i),
@@ -74,10 +75,20 @@ try {
       preview: messages.at(-1).text,
     };
     const actions=location.search.includes("actions");
+    if(actions) messages[12].isMine=true;
     const friends=["Avery","Blair","Casey","Dana","Emil","Finn","Gina","Bot"].map((name,i)=>({
       ...chat,id:"user"+i,name,lastMessageTime:chat.lastMessageTime-i*60000-60000,
       isOfficialAccount:i===7,avatarUrl:i===6?undefined:"https://stickershop.line-scdn.net/avatar/"+i,
     }));
+    if(guide) {
+      Object.assign(chat,{name:"Avery",unread:0});
+      messages.splice(0,14,...["Is Friday still good for you?", "Yes. How about 3 pm?",
+        "Perfect. Let’s meet at the library.", "I’ll bring the notes."].map((text,i)=>({
+          id:String(110+i),text,isMine:i%2===1,senderName:i%2?"Alex":"Avery",
+          createdTime:new Date(2026,11,16,14,8+i).getTime(),
+        })));
+      friends.forEach((friend,i)=>{friend.name=["Morgan","Blair","Casey","Dana","Emil","Finn","Gina","Studio"][i];friend.avatarUrl=undefined;});
+    }
     window.calls = [];
     window.lineyDesktop = {
       start: async () => true,
@@ -111,7 +122,7 @@ try {
           case "capabilities":
             return { authenticated: true, storage: { mode: "wallet" } };
           case "profile.get":
-            return { displayName: "Test" };
+            return { displayName: guide ? "Alex" : "Test" };
           case "chats.list":
             return actions ? [chat,...friends] : [chat];
           case "friends.list":return actions ? [chat,...friends] : [];
@@ -351,6 +362,60 @@ try {
   await callout.locator("svg.lucide-share-2").waitFor();
   await page.waitForFunction(()=>[...document.querySelectorAll(".message-tools")].some(el=>getComputedStyle(el).opacity==="1"));
   if(process.env.PREVIEW_CAPTURE)await page.screenshot({path:process.env.PREVIEW_CAPTURE+".actions.png"});
+  const copy=tools.locator(".copy-action");
+  assert.equal(await copy.innerText(),"");
+  assert.equal(await copy.getAttribute("aria-label"),"複製");
+  await copy.click();
+  const clipboard=()=>page.evaluate(()=>navigator.clipboard.readText());
+  assert.equal(await clipboard(),"可以在週五前確認會議資料嗎？");
+  const point=async id=>{
+    const box=await page.locator(`[data-copy-id="${id}"] .bubble`).first().boundingBox();
+    assert(box);
+    return [box.x+12,box.y+box.height/2];
+  };
+  async function drag(from,to) {
+    await page.mouse.move(...await point(from));
+    await page.mouse.down();
+    await page.locator(".copy-selected").first().waitFor({timeout:1500});
+    await page.mouse.move(...await point(to),{steps:8});
+  }
+  await drag(110,113);
+  assert.equal(await page.locator(".copy-selected").count(),4);
+  if(process.env.PREVIEW_CAPTURE) await page.screenshot({path:process.env.PREVIEW_CAPTURE+".copy.png"});
+  await page.mouse.up();
+  await page.locator(".copy-selected").first().waitFor({state:"hidden"});
+  const transcript=await clipboard();
+  const lines=transcript.split("\n");
+  assert.equal(lines.length,4);
+  assert.match(lines[0],/^\[2023-11-\d{2} \d{2}:\d{2}\] 小晴: 討論事項 11$/);
+  assert.match(lines[1],/收回/);
+  assert.match(lines[2],/Test: 討論事項 13$/);
+  assert.match(lines[3],/小晴: 可以在週五前確認會議資料嗎？$/);
+  await drag(113,112);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.equal(await clipboard(),transcript);
+  const [x,y]=await point(113);
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x+84,y,{steps:4});
+  await page.mouse.up();
+  assert(await page.evaluate(()=>!!window.getSelection().toString()));
+  assert.equal(await clipboard(),transcript);
+  await page.evaluate(()=>window.getSelection().removeAllRanges());
+  const stage=page.locator(".message-stage");
+  await stage.evaluate(el=>{el.scrollTop=0;});
+  await page.waitForTimeout(200);
+  await drag(100,102);
+  const rect=await stage.boundingBox();
+  await page.mouse.move(rect.x+60,rect.y+rect.height-5);
+  await page.locator('[data-copy-id="113"].copy-selected').waitFor({timeout:3500});
+  await page.mouse.up();
+  const allLines=(await clipboard()).split("\n");
+  assert.equal(allLines.length,14);
+  assert.match(allLines[0],/討論事項 1$/);
+  assert.match(allLines.at(-1),/確認會議資料嗎？$/);
+  await tools.locator("..").hover();
   await callout.click();
   const quick=page.locator(".forward-recent button");
   await quick.first().waitFor();
@@ -400,6 +465,32 @@ try {
   await page.locator(".reply-composer-bar").waitFor();
   assert.deepEqual(await effects(),initial);
   assert.deepEqual(errors, []);
+  if (process.env.JC_README_CAPTURE) {
+    const snap=async (selector,name)=>page.locator(selector).screenshot({path:process.env.JC_README_CAPTURE+"/jc-"+name+".png"});
+    await page.setViewportSize({width:1120,height:630});
+    await page.goto(server.resolvedUrls.local[0]+"?actions&guide");
+    await page.locator(".chat-item").first().click();
+    const anchor=page.locator('[data-copy-id="110"] .message-action-anchor');
+    await anchor.hover();
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector(".message-tools")).opacity==="1");
+    await snap('[data-copy-id="110"]',"copy-one");
+    await drag(110,113);
+    await page.locator(".copy-notice").filter({hasText:"4 messages"}).waitFor();
+    await snap(".message-stage-wrap","copy-range");
+    await page.mouse.up();
+    const copied=await clipboard();
+    assert.equal(copied.split("\n").length,4);
+    console.log(copied);
+    await anchor.hover();
+    await page.setViewportSize({width:1120,height:780});
+    await anchor.locator(".forward-action").click();
+    await page.locator(".forward-recent button").first().click();
+    await page.locator(".forward-recent button").nth(1).click();
+    await page.locator(".forward-list").evaluate(el=>{el.scrollTop=0;});
+    await page.waitForTimeout(400);
+    await snap(".forward-modal","recipients");
+    assert.deepEqual(errors, []);
+  }
   console.log("Preview, copy, large type, review, Escape and explicit receipt passed");
 } finally {
   await browser.close();

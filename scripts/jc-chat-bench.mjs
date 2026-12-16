@@ -1,6 +1,6 @@
 // Run only under the disposable wrapper. The real React build and preload
 // talk to an in-process synthetic transport; no engine or LINE network access.
-import { app, BrowserWindow, ipcMain, session } from "electron";
+import { app, BrowserWindow, ipcMain, session, clipboard } from "electron";
 import { join, resolve } from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,7 +75,7 @@ const measure = async (checkActions) => {
       const tools=row.querySelector(".message-tools");
       if(getComputedStyle(tools).pointerEvents!=="none") throw Error("Exposed inactive actions");
       await move(row.querySelector(".bubble"));
-      const labels = ["Reactions","Reply","Forward"];
+      const labels = ["Reactions","Reply","Forward","Copy"];
       if (side==="mine") labels.push("Unsend message");
       if (tools.querySelector('[title="Delete for me"],.lucide-trash') ||
           !!tools.querySelector('[title="Unsend message"]') !== (side==="mine")) throw Error("Wrong shortcuts "+side);
@@ -94,6 +94,9 @@ const measure = async (checkActions) => {
       }
       document.documentElement.dataset.theme=theme;
       const click = label=>tools.querySelector('button[title="'+label+'"]').click();
+      click("Copy");
+      await wait(()=>find(".copy-notice")?.textContent==="Copied","copy feedback");
+      if (await window.lineyDesktop.invoke("check_copy") !== row.querySelector(".bubble").innerText) throw Error("Wrong clipboard text");
       let prompt="";
       window.confirm = text=>{prompt=text;return false;};
       if (side==="mine") {
@@ -172,6 +175,7 @@ app.whenReady().then(async()=>{
          history.indexOf("Older fixture")>history.indexOf("Room100 text 0")) throw Error("Bad history export");
       return {saved:true};
     }
+    if(actions && cmd==="check_copy") return clipboard.readText();
     if(actions && cmd==="move") win.webContents.sendInputEvent({type:"mouseMove",x:args.x,y:args.y});
     if(cmd==="inject") win.webContents.send("liney:engine:event",{type:"event.message",message:message(chats[1],101)});
     return {};
@@ -180,7 +184,11 @@ app.whenReady().then(async()=>{
   ipcMain.handle("liney:engine:request",(_,method,params)=>{
     requests.add(method);
     if(method==="message.unsend") unsent.push(params.messageId);
-    if(method==="message.react") reactions.push(params.reaction);
+    if(method==="message.react") {
+      reactions.push(params.reaction);
+      win.webContents.send("liney:engine:event", {type:"event.message.reaction",source:"talk",
+        chatId:params.chatId,messageId:params.messageId,reactions:[{type:params.reaction,count:1,mine:true}]});
+    }
     switch(method){
       case "ping": return {pong:true};
       case "capabilities": return {authenticated:true,storage:{mode:"wallet"},features:[]};
