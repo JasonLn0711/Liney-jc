@@ -173,7 +173,7 @@ For a later approved installation, the preview installer accepts `--autostart --
 
 [Component review](JC-PHASE-3-supply-chain.md) · [Phase 2 results](JC-PHASE-2.md) · [Phase 1 isolation](JC-PHASE-1.md)
 
-The [release ledger](../electron/jc-releases.json) dates v1.0.0 through v1.4.0 to December 15, 2026 and v1.5.0 through v1.8.0 to December 16. The first four entries were reconstructed from the phase records and English UI fix. These are local builds based on upstream Liney 1.3.25 (`fda5aa5`). The version labels do not imply Git tags or separate historical source snapshots.
+The [release ledger](../electron/jc-releases.json) dates v1.0.0 through v1.4.0 to December 15, 2026 and v1.5.0 through v1.9.0 to December 16. The first four entries were reconstructed from the phase records and English UI fix. These are local builds based on upstream Liney 1.3.25 (`fda5aa5`). The version labels do not imply Git tags or separate historical source snapshots.
 
 ### Maintaining the version table
 
@@ -234,3 +234,33 @@ Jason 補充排名定義（2026/12/16）
 安裝包 `LineyJC-Electron-Preview-1.3.25-jc.10-amd64.deb` 的 SHA-256 為 `c9533b893d15376cbbe99fe51adbb5e66147d19ff1a885f242ff08347f778319`。
 
 這次使用模擬收件人。真實轉傳、發送端已讀回條及冷開機後交接留待指定環境驗收。
+
+<a id="copy-messages"></a>
+
+## v1.9.0 複製單則訊息與連續對話
+
+[單則與連續複製圖解](../README.md#copy-messages) · [回覆與轉傳圖解](../README.md#jc-message-actions)
+
+| 想複製的範圍 | 操作 | 剪貼簿內容 |
+| --- | --- | --- |
+| 一則訊息 | 滑鼠移到訊息上，點「轉傳」旁的雙方框圖示 | 保留原文、換行及空格 |
+| 一段對話 | 在第一則訊息上按住滑鼠左鍵約 0.35 秒，看到淡綠色反白後往下拖，到最後一則放開 | 依對話順序附上每則的本機日期、時間和發言者 |
+| 部分文字 | 按住後立刻拖曳反白，再按 Ctrl+C | 只取反白文字 |
+
+長按後可往回調整範圍，在清單上下緣停留會自動捲動。上方提示顯示選取則數。放開前按 Esc 或切換視窗會取消。只長按一則再放開會保留剪貼簿原有內容。
+
+以下是以範例姓名和訊息示範的貼上結果。
+
+```text
+[2026-12-16 14:08] 小晴: 週五下午方便嗎？
+[2026-12-16 14:09] Jason: 三點可以。
+```
+
+發言者使用顯示名稱。自己的名稱缺漏時顯示「您」，對方缺漏時使用私聊名稱或群組成員稱呼。媒體以文字標籤、檔名及可用說明呈現。已收回訊息只保留收回提示，原文需另從「查看原文」複製。複製的文字會進入系統剪貼簿，貼上前可核對姓名與內容。
+
+[版本表](../README.md#jc-versions) · [格式與遮蔽規則](../src/lib/chat-history.ts) · [拖選操作](../src/lib/use-message-copy.ts) · [介面測試](../scripts/jc-preview-check.mjs)
+
+### 2026/12/16 複製功能驗證
+
+- 529 項測試通過。隔離瀏覽器實際讀回四則混合對話及跨畫面連續 14 則訊息，核對順序、姓名、時間和收回提示，並驗證 Esc 取消及快速反白保留剪貼簿。Electron 在 760 與 1190 像素寬度各核對自己和對方的單則文字。
+- v1.9.0 使用 LINEJS 3.6.14。安裝包 `LineyJC-Electron-Preview-1.3.25-jc.11-amd64.deb` 的 SHA-256 為 `10a3dd8e76a330aabe2ae74a856b6e9c62fff584b95042e20bd3f616ff7f8100`。封裝、隔離升降版及 Phase 3 檢查通過。本機桌面與啟動入口已更新，v1.4.0 校驗通過。

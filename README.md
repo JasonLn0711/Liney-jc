@@ -4,7 +4,7 @@
 
 An unofficial LINE desktop client for Ubuntu. Preview messages before marking them read, find saved originals after a recall, and review replies drafted by a local agent.
 
-**Daily preview** v1.8.0　·　**Stable** v1.4.0　·　[Version history](#jc-versions)　·　[Setup](#setup)
+**Daily preview** v1.9.0　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
 
 ## Preview a conversation
 
@@ -17,13 +17,35 @@ Select the **gray eye** beside a chat. You can copy text, enlarge a photo or pla
 - **Local history** · Turn on message retention in Privacy settings. Select **View original** beside a recall notice to see a copy saved on this device.
 - **Drafts** · Grant read or draft access per chat. Review and edit a draft on the desktop before sending. [CLI, SDK and MCP guide](docs/JC-AUTOMATION.md#agent-preview)
 
+## Copy messages
+
+**One message.** Hover over the message and select the overlapping squares beside **Forward**. The clipboard keeps the text, spacing and line breaks.
+
+![The Copy icon is between Forward and More on the message toolbar.](docs/images/jc-copy-one.png)
+
+**Several messages.** Hold the left mouse button on the first message until it turns green. Drag to the last message and release. Pause near the top or bottom to scroll. Press **Esc** to cancel.
+
+<img src="docs/images/jc-copy-range.png" width="680" alt="Four messages highlighted in green. The banner shows how many messages will be copied on release.">
+
+The same four messages paste with local timestamps and sender names.
+
+```text
+[2026-12-16 14:08] Avery: Is Friday still good for you?
+[2026-12-16 14:09] Alex: Yes. How about 3 pm?
+[2026-12-16 14:10] Avery: Perfect. Let’s meet at the library.
+[2026-12-16 14:11] Alex: I’ll bring the notes.
+```
+
+**Part of a message.** Drag immediately to highlight the words you want, then press **Ctrl+C**. Attachments appear as text labels or filenames in a copied conversation. Recalled messages show a recall notice. [Copying details](docs/JC-AUTOMATION.md#copy-messages)
+
 ## JC versions
 
 Find your version in **Settings → About**.
 
 | Version | Feature | What changed for you |
 | --- | --- | --- |
-| **v1.8.0** | [Forwarding and navigation](docs/JC-AUTOMATION.md#forward-navigation) | Check recipient photos, pick from up to five friends and browse chats with ↑ and ↓ in an empty message box. |
+| **v1.9.0** | [Copy messages](#copy-messages) | Copy one message or hold and drag across several to include names and timestamps. |
+| v1.8.0 | [Forwarding and navigation](docs/JC-AUTOMATION.md#forward-navigation) | Check recipient photos, pick from up to five friends and browse chats with ↑ and ↓ in an empty message box. |
 | v1.7.0 | [Media previews](docs/JC-AUTOMATION.md#preview-media) | Select the gray eye to see emoji and stickers, enlarge photos or play videos. Preview labels follow your language. |
 | v1.6.0 | [Local history](docs/JC-AUTOMATION.md#local-history) | Turn on local history to find saved messages and attachments, even after a sender recalls them. |
 | v1.5.0 | [Unread preview and drafts](docs/JC-AUTOMATION.md#agent-preview) | Preview and copy messages before marking them read. Choose which chats an agent can read and review its drafts before sending. |
@@ -38,7 +60,11 @@ Find your version in **Settings → About**.
 
 Hover over a message. Choose **Reply** (curved arrow) to quote it in the same chat or **Forward** (three connected dots) to choose recipients. On your own messages, choose red **Unsend** and confirm to recall the message. Choose **More → Delete for me** to remove only your copy.
 
-When forwarding, the shortcuts rank friends by your share of messages exchanged over the past 72 hours. Selected names and photos stay visible as you search. Select × to remove someone before forwarding.
+The five shortcuts rank friends by your share of messages exchanged over the past 72 hours. Selected names and photos stay visible as you search. When a photo is unavailable, initials take its place.
+
+<img src="docs/images/jc-recipients.png" width="380" alt="Forward dialog with Emil and Casey checked in the shortcuts and listed below the search field.">
+
+*Emil and Casey are selected. Choose × beside a name to remove that recipient before sending. All screenshots use sample conversations.*
 
 With the message box empty, press **↑** or **↓** to browse the previous or next chat in the filtered list. Once you start typing, the arrows move the cursor.
 
