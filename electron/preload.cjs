@@ -1,5 +1,6 @@
 // Sandboxed renderer: expose only an explicit narrow, validated bridge.
 const {contextBridge,ipcRenderer,webUtils}=require("electron");
+if(process.sandboxed!==true)throw new Error("Liney JC requires a sandboxed renderer");
 function listen(channel,listener){
   if(typeof listener!=="function")throw new TypeError("Listener required");
   const cb=(_event,payload)=>listener(payload);
@@ -7,6 +8,7 @@ function listen(channel,listener){
   return ()=>ipcRenderer.removeListener(channel,cb);
 }
 contextBridge.exposeInMainWorld("lineyDesktop",Object.freeze({
+  sandboxed: process.sandboxed,
   start:()=>ipcRenderer.invoke("liney:engine:start"),
   request:(method,params,timeout)=>ipcRenderer.invoke("liney:engine:request",method,params,timeout),
   stop:()=>ipcRenderer.invoke("liney:engine:stop"),

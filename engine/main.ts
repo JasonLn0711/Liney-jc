@@ -4,7 +4,6 @@ import { attachAuthEvents } from "./auth-events";
 import { authErrorCode, authErrorSummary, isDefinitiveAuthFailure, isNetworkFailure, isTransientAuthFailure, redactLineErrorPayloads } from "./auth-errors";
 import { authRestoreRetryDelay } from "./auth-recovery";
 import { retryTransient } from "./retry";
-import { selectCredential, type CredentialSource } from "./credential-source";
 import { resolveTalkOwnership, reconcileTalkOwnership } from "./talk-ownership";
 import { presentOwnProfile } from "./linejs/profile-display";
 import { resolveFavoriteTime } from "./linejs/favorite-state";
@@ -29,9 +28,9 @@ const {
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { readFileSync } from "node:fs";
-import { rename as renameAsync, rm as rmAsync, unlink as unlinkAsync, writeFile as writeFileAsync } from "node:fs/promises";
-import { homedir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
+import { rm as rmAsync, unlink as unlinkAsync } from "node:fs/promises";
+import { stateDir, configDir, credentialNamespace, temporarySession } from "./profile";
 import { join } from "node:path";
 import { createInterface, type Interface } from "node:readline";
 import { parentPort } from "node:worker_threads";
@@ -48,7 +47,8 @@ import {
 } from "./events/system-account-policy";
 import { eventTransportPolicy } from "./events/transport-policy";
 import { CallManager, listCameraDevices, setCameraDevice } from "./call-manager";
-import { LineyDatabase, type DatabaseChat, type DatabaseMessage, type OfficialAccountRow, type OutboxRecord } from "./database";
+import { openProfile, eraseDataKey } from "./protected-profile";
+import { type DatabaseChat, type DatabaseMessage, type OfficialAccountRow, type OutboxRecord } from "./database";
 import {
   forwardMediaSource,
   forwardMetadata,
@@ -65,21 +65,8 @@ import { mediaDurationMs } from "./media-duration";
 import { decodeMediaBase64, MediaWorker } from "./media-worker";
 import { detectImageMime, normalizeImageBlob } from "./media-format";
 import {
-  LineyEncryptedFallback,
-  LineyKeyring,
-  SecureLineStorage,
-  clearCredentialFromFallback,
-  clearCredentialFromWallet,
-  credentialPersistenceStatus,
-  ensurePrivateDirectory,
-  migrateFallbackCredentialToWallet,
-  migrateLegacyCredentials,
-  readCredentialFromFallback,
-  readCredentialFromWallet,
-  type AuthCredential,
-  type CredentialPersistenceMode,
-  writeCredentialToFallback,
-  writeCredentialToWallet,
+  LineyKeyring, SecureLineStorage, credentialPersistenceStatus, ensurePrivateDirectory,
+  type AuthCredential, type CredentialPersistenceMode,
 } from "./secure-storage";
 import {
   echoMatches,
@@ -223,11 +210,11 @@ function clientIdentity() {
   const platform = safeClientLabel(clientOsLabel());
   const channel = safeClientLabel(String(process.env.LINEY_CLIENT_CHANNEL ?? "Linux"));
   const suffix = safeClientLabel(String(process.env.LINEY_CLIENT_SUFFIX ?? platform));
-  const displayName = `Liney-${suffix}`;
+  const displayName = `Liney-JC-${suffix}`;
   return {
     displayName,
     modelName: displayName,
-    systemName: `Liney-${channel}`,
+    systemName: `Liney-JC-${channel}`,
     platform,
     channel,
     device: "DESKTOPWIN" as const,
@@ -540,51 +527,38 @@ function emit(payload: unknown) {
   else process.stdout.write(`${JSON.stringify(value)}\n`);
 }
 
-function dataPath() {
-  const explicit = process.env.LINEY_DATA_DIR;
-  return explicit || join(homedir(), ".local", "share", "liney");
-}
+ensurePrivateDirectory(stateDir);
+const sessionPath = join(stateDir, "linejs-session.json");
 
-function ensureDataDir() {
-  ensurePrivateDirectory(dataPath());
+const stickerCatalogCache = new StickerCatalogCache(join(stateDir, "sticker-catalog-cache.json"));
+const emojiCatalogCache = new EmojiCatalogCache(join(stateDir, "emoji-catalog-cache.json"));
+const keyring = temporarySession ? null : new LineyKeyring(undefined, undefined, credentialNamespace);
+const authDiagnostics = new AuthDiagnostics(join(stateDir, "auth-diagnostics.jsonl"));
+const store = new SecureLineStorage(sessionPath, keyring, configDir, credentialNamespace,
+  () => emit({ type: "auth.persistence", mode: "locked" }));
+authDiagnostics.record("auth.storage.probe", { channel: credentialNamespace, mode: store.persistenceMode });
+function unlockProfile() {
+  if (store.persistenceMode !== "locked") {
+    try { return openProfile(stateDir, credentialNamespace, keyring, temporarySession); }
+    catch {
+      if (temporarySession) throw new Error("Temporary storage unavailable");
+      store.lock();
+      authDiagnostics.record("auth.storage.probe", { channel: credentialNamespace, mode: "locked" });
+    }
+  }
+  return openProfile(stateDir, credentialNamespace, null);
 }
-
-function storagePath() {
-  return join(dataPath(), "linejs-session.json");
+let { database, media: protectedMedia } = unlockProfile();
+function historyWarning(account:string){
+  if(account===ACCOUNT_ID)emit({type:"event.history.capacity"});
 }
-
-function configPath() {
-  const explicit = process.env.LINEY_CONFIG_DIR;
-  const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
-  return explicit || join(base, "liney");
-}
-
-function databasePath() {
-  return join(dataPath(), "liney.sqlite");
-}
-
-ensureDataDir();
-const stickerCatalogCache = new StickerCatalogCache(join(dataPath(), "sticker-catalog-cache.json"));
-const emojiCatalogCache = new EmojiCatalogCache(join(dataPath(), "emoji-catalog-cache.json"));
-// Channels (dev/preview/stable) must never share a Wallet item or fallback
-// file: two Liney processes rotating the same refresh token is what silently
-// logs the other install out. The Electron shell passes the namespace.
-const credentialNamespace = String(process.env.LINEY_CREDENTIAL_NAMESPACE ?? "").trim();
-const keyring = new LineyKeyring(undefined, undefined, credentialNamespace);
-const credentialFallback = new LineyEncryptedFallback(dataPath(), configPath(), credentialNamespace);
-const authDiagnostics = new AuthDiagnostics(join(dataPath(), "auth-diagnostics.jsonl"));
-const fallbackMigration = migrateFallbackCredentialToWallet(keyring, credentialFallback);
-let migratedWalletCredential: AuthCredential | null = fallbackMigration.credential;
-let legacyCredential: AuthCredential | null = migrateLegacyCredentials(dataPath(), keyring, credentialFallback).credential;
-authDiagnostics.record("auth.storage.probe", {
-  channel: credentialNamespace || "legacy",
-  keyring: keyring.available,
-  fallback: credentialFallback.usable,
-  walletMigration: fallbackMigration.migrated,
-});
-const store = new SecureLineStorage(storagePath(), keyring, credentialFallback);
-const database = new LineyDatabase(databasePath());
-if (readCredential()) ACCOUNT_ID = database.latestAccountId() ?? ACCOUNT_ID;
+database.history.onWarning=historyWarning;
+setInterval(()=>{
+  if(store.persistenceMode==="wallet"&&ACCOUNT_ID!=="signed-out") {
+    try { database.localHistory(ACCOUNT_ID,"expire",{}); } catch { /* retry next sweep */ }
+  }
+},60000).unref();
+ACCOUNT_ID = store.credential ? database.latestAccountId() ?? "default" : "signed-out";
 // Recover names for cached direct chats from messages sent by that exact MID.
 database.restorePlaceholderDmNamesFromHistory(ACCOUNT_ID);
 // Upgrade saved sidebar previews from an old generic label to LINE ALT_TEXT.
@@ -605,9 +579,11 @@ function prunePersistentCache(force = false): void {
   }
 }
 prunePersistentCache(true);
-const mediaDiskCache = new LineyMediaCache(join(dataPath(), "media"));
-const videoCache = new LineyVideoCache(join(dataPath(), "video-cache"));
-const mediaUploadTempDir = join(dataPath(), "media-upload-tmp");
+const previews = () => new LineyMediaCache(join(stateDir, "media"), undefined, undefined, protectedMedia);
+const videos = () => new LineyVideoCache(join(stateDir, "video-cache"), undefined, undefined, protectedMedia);
+let mediaDiskCache = previews();
+let videoCache = videos();
+const mediaUploadTempDir = join(stateDir, "media-upload-tmp");
 let syncCoordinator: SyncCoordinator | null = null;
 function getSyncCoordinator(): SyncCoordinator {
   if (syncCoordinator) return syncCoordinator;
@@ -729,7 +705,6 @@ async function writeCredential(next: LineClient, generation: number): Promise<Cr
   // If the session ended or the user logged out while this write was queued,
   // never resurrect the dead credential.
   if (generation !== authGeneration) return credentialPersistenceStatus(store);
-  keyring.refreshAvailability();
   const refreshToken = await store.get("refreshToken");
   const expireValue = await store.get("expire");
   const accessToken = LineJsAdapter.authToken(next);
@@ -750,39 +725,30 @@ async function writeCredential(next: LineClient, generation: number): Promise<Cr
     return mode;
   };
 
-  if (writeCredentialToWallet(keyring, credential)) {
-    credentialFallback.clearAll();
-    return finish("wallet");
-  }
-
-  if (writeCredentialToFallback(credentialFallback, credential)) {
-    emit({
-      type: "auth.persistence",
-      mode: "encrypted-file",
-      warning: "Secret Service unavailable; using Liney's encrypted local fallback until a Wallet becomes available",
-    });
-    return finish("encrypted-file");
-  }
-
-  emit({
-    type: "auth.persistence",
-    mode: "session-only",
-    warning: "Credential persistence is unavailable; login will last for this process only",
-  });
-  return finish("session-only");
+  store.saveCredential(credential);
+  return finish(store.persistenceMode);
 }
 
-function credentialCandidate(): { credential: AuthCredential | null; source: CredentialSource } {
-  return selectCredential({
-    wallet: readCredentialFromWallet(keyring),
-    fallback: readCredentialFromFallback(credentialFallback),
-    migratedWallet: migratedWalletCredential,
-    legacy: legacyCredential,
-  });
-}
-
-function readCredential(): AuthCredential | null {
-  return credentialCandidate().credential;
+function retryWallet() {
+  if (store.persistenceMode !== "locked") return;
+  store.retry();
+  if (store.walletAvailable && database.path === ":memory:") {
+    const unlocked = unlockProfile();
+    syncCoordinator?.cancel();
+    syncCoordinator = null;
+    database.close();
+    database = unlocked.database;
+    database.history.onWarning=historyWarning;
+    protectedMedia = unlocked.media;
+    mediaDiskCache = previews();
+    videoCache = videos();
+  }
+  if (store.credential) {
+    ACCOUNT_ID = database.latestAccountId() ?? "default";
+    database.restorePlaceholderDmNamesFromHistory(ACCOUNT_ID);
+    database.restoreFlexPreviewsFromHistory(ACCOUNT_ID);
+  }
+  emit({ type: "auth.persistence", mode: store.persistenceMode });
 }
 
 /**
@@ -790,6 +756,7 @@ function readCredential(): AuthCredential | null {
  * local history readable. Used by both logout and a remote session end.
  */
 async function resetSessionState(reason: string): Promise<void> {
+  database.revokeAgents(ACCOUNT_ID);
   authGeneration += 1;
   cancelCredentialRetry();
   cancelAuthRestoreRetry();
@@ -827,22 +794,15 @@ async function resetSessionState(reason: string): Promise<void> {
 
 async function clearLocalSession() {
   await resetSessionState("logged-out");
-  database.clearAccount(ACCOUNT_ID);
-  await mediaDiskCache.clear();
-  await videoCache.clear();
+  ACCOUNT_ID = "signed-out";
   ownedStickerCache = null;
-  stickerCatalogCache.clear();
-  ACCOUNT_ID = "default";
-  try {
-    await store.clear();
-  } catch {
-    // Keep logout best-effort if the keyring daemon disappears mid-operation.
-  }
+  await store.clear();
   authDiagnostics.record("auth.logout");
 }
 
 async function handleRemoteSessionEnd(reason: string) {
   await resetSessionState("session-ended");
+  ACCOUNT_ID = "signed-out";
   // LINE rejected the session, so the stored credential is already dead. Drop
   // it, but keep the local history available for offline reading.
   try {
@@ -867,11 +827,8 @@ let rejectSessionTask: Promise<void> | null = null;
  */
 async function handleRejectedSession(reason: string): Promise<void> {
   await resetSessionState("session-rejected");
-  clearCredentialFromWallet(keyring);
-  clearCredentialFromFallback(credentialFallback);
-  migratedWalletCredential = null;
-  legacyCredential = null;
-  try { await store.delete("refreshToken"); } catch { /* best effort */ }
+  ACCOUNT_ID = "signed-out";
+  store.dropCredential();
   authDiagnostics.record("auth.session_rejected", { reason });
   emit({
     type: "auth.restore_failed",
@@ -951,6 +908,7 @@ async function activateAccount(profile: any): Promise<{ changed: boolean; migrat
     ownedStickerCache = null;
     stickerCatalogCache.clear();
   }
+  if(next!==previous)emit({type:"event.history.lock"});
   ACCOUNT_ID = next;
   return { changed: next !== previous, migrated };
 }
@@ -1363,6 +1321,13 @@ async function fetchMessageVideoBlob(messageId: string, isSquare: boolean, chatI
 
 async function getImagePreviewDataUrl(messageId: string, isSquare: boolean, chatId?: string, forceRefresh = false, full = false): Promise<string> {
   if (!client) throw new Error("not authenticated");
+  const account=ACCOUNT_ID;
+  const saveImage=(url:string)=>{
+    const room=chatId||database.getMessageSource(account,messageId,undefined,isSquare?"openchat":undefined)?.chatId;
+    if(room&&account===ACCOUNT_ID&&url.startsWith("data:image/")&&database.history.policy(account).media)
+      database.history.media(account,room,messageId,full?"image":"thumbnail",url.slice(5,url.indexOf(";")),"image",Buffer.from(url.slice(url.indexOf(",")+1),"base64"));
+    return url;
+  };
   const key = `${isSquare ? "square" : "talk"}:${messageId}${full ? ":full" : ""}`;
   if (forceRefresh) {
     mediaPreviewCache.delete(key);
@@ -1382,7 +1347,7 @@ async function getImagePreviewDataUrl(messageId: string, isSquare: boolean, chat
   if (cached) {
     mediaPreviewCache.delete(key);
     mediaPreviewCache.set(key, cached);
-    return cached;
+    return saveImage(cached);
   }
 
   const diskMetadata = database.getMedia(ACCOUNT_ID, key);
@@ -1393,7 +1358,7 @@ async function getImagePreviewDataUrl(messageId: string, isSquare: boolean, chat
       const dataUrl = await blobToDataUrl(image);
       database.touchMedia(ACCOUNT_ID, key);
       rememberMediaPreview(key, dataUrl);
-      return dataUrl;
+      return saveImage(dataUrl);
     } catch {
       // A partial/corrupt cache entry must not permanently mask a good LINE
       // response. Remove both the file and its SQLite index before refetching.
@@ -1411,7 +1376,7 @@ async function getImagePreviewDataUrl(messageId: string, isSquare: boolean, chat
     }
     rememberMediaPreview(key, dataUrl);
     mediaPreviewFailureUntil.delete(key);
-    return dataUrl;
+    return saveImage(dataUrl);
   } catch (error) {
     if (!full) {
       mediaPreviewFailureUntil.set(key, Date.now() + MEDIA_PREVIEW_FAILURE_TTL_MS);
@@ -3432,6 +3397,7 @@ function squareHistoryItem(event: any, chatId: string, selfMid: string): any | n
   const envelope = squareEventEnvelope(event);
   if (!envelope) return null;
   const message = envelope.message as any;
+  if (database.isMessageHidden(ACCOUNT_ID, chatId, "openchat", String(message?.id ?? ""))) return null;
   const contentType = contentTypeCode(message?.contentType);
   rememberMessageMedia(message, true);
   const rich = contentType === 17 ? parseRichMessage(message) : undefined;
@@ -3439,6 +3405,7 @@ function squareHistoryItem(event: any, chatId: string, selfMid: string): any | n
   const createdTime = Number(message?.createdTime ?? event?.createdTime ?? 0);
   if (!Number.isFinite(createdTime) || createdTime <= 0) return null;
   return {
+    unsent: String(message?.contentMetadata?.UNSENT ?? "").toLowerCase() === "true",
     id: String(message?.id ?? ""),
     text: contentType === 17 ? (rich?.altText || "Rich message") : displayMessageText(message?.text, contentType, message),
     from,
@@ -3579,7 +3546,7 @@ async function loadSquareMessagesBefore(
       || String(left.id).localeCompare(String(right.id))
     ))
     .slice(-safeLimit);
-  return { messages: merged, hasMore: hasMore && merged.length > 0 };
+  return { messages: merged, hasMore: (hasMore || byId.size > safeLimit) && merged.length > 0 };
 }
 
 async function loadTalkMessagesBefore(
@@ -3916,6 +3883,7 @@ function persistNormalizedMessages(chatId: string, openchat: boolean, messages: 
     return {
       id: String(message.id),
       chatId: canonicalChatId,
+      updatedTime:message.updatedTime,
       kind,
       text: recalled ? "ยกเลิกข้อความแล้ว" : typeof message.text === "string" ? message.text : "",
       filename: recalled ? undefined : typeof message.filename === "string" ? message.filename : undefined,
@@ -3936,6 +3904,11 @@ function persistNormalizedMessages(chatId: string, openchat: boolean, messages: 
   });
   if (rows.length) {
     database.upsertMessages(ACCOUNT_ID, rows);
+    const recalledIds=new Set(rows.filter(row=>row.unsent).map(row=>row.id));
+    rows.forEach((row,i)=>{
+      if(row.unsent) maskWire(messages[i]);
+      if(messages[i].replyTo&&recalledIds.has(messages[i].replyTo.id))delete messages[i].replyTo;
+    });
     // Imported history must feed the durable recents too. Sent stickers were
     // already recorded by message.sendSticker; only received ones are added
     // here, using the message time so an old page cannot reorder the list.
@@ -3957,6 +3930,11 @@ function persistNormalizedMessages(chatId: string, openchat: boolean, messages: 
   }
 }
 
+function maskWire(message:any){
+  for(const k of Object.keys(message))if(!["id","chatId","kind","createdTime","senderId","senderName","senderAvatarUrl","isMine"].includes(k))delete message[k];
+  Object.assign(message,{unsent:true,text:"ยกเลิกข้อความแล้ว",contentType:0});
+}
+
 function persistLiveMessage(
   chatId: string,
   kind: "dm" | "group" | "openchat",
@@ -3970,6 +3948,7 @@ function persistLiveMessage(
   const isExistingMessage = database.getMessageSource(ACCOUNT_ID, messageId, chatId, kind) !== null;
   const row: DatabaseMessage = {
     id: localId || messageId,
+    updatedTime:message.updatedTime,
     chatId,
     kind,
     text: typeof message.text === "string" ? message.text : "",
@@ -3990,6 +3969,7 @@ function persistLiveMessage(
   };
   if (localId) database.reconcileMessage(ACCOUNT_ID, localId, { ...row, id: messageId }, messageId);
   else database.upsertMessage(ACCOUNT_ID, row);
+  if(row.unsent)maskWire(message);
   if (row.contentType === 7 && !row.isMine) {
     const metadata = (row.raw as { contentMetadata?: unknown } | undefined)?.contentMetadata;
     if (metadata && typeof metadata === "object" && !Array.isArray(metadata)) {
@@ -4580,7 +4560,11 @@ async function handleTalkOperation(next: LineClient, operation: any): Promise<vo
     const chatId = operationTalkChatId(operation, type === "DESTROY_MESSAGE");
     if (chatId && messageId) {
       database.markMessageUnsent(ACCOUNT_ID, chatId, messageId);
-      removeMessageCaches(messageId, false);
+      preSyncedMessages.delete(`talk:${chatId}`);
+      liveMessageOverlayKeys.add(`talk:${chatId}`);
+      const cached=preSyncedChats?.find(c=>c.id===chatId);
+      if(cached){cached.preview="";cached.previewEmoji=undefined;}
+      void removeMessageArtifacts(messageId, false).catch(()=>{});
       emit({ type: "event.message.unsent", source: "talk", chatId, messageId });
     }
     return;
@@ -4637,7 +4621,11 @@ async function handleSquareOperation(next: LineClient, operation: any): Promise<
     const messageId = String(event?.messageId ?? "").trim();
     if (chatId && messageId) {
       database.markMessageUnsent(ACCOUNT_ID, chatId, messageId);
-      removeMessageCaches(messageId, true);
+      preSyncedMessages.delete(`openchat:${chatId}`);
+      liveMessageOverlayKeys.add(`openchat:${chatId}`);
+      const cached=preSyncedOpenChats?.find(c=>c.id===chatId);
+      if(cached){cached.preview="";cached.previewEmoji=undefined;}
+      void removeMessageArtifacts(messageId, true).catch(()=>{});
       emit({ type: "event.message.unsent", source: "openchat", chatId, messageId });
     }
     return;
@@ -5648,12 +5636,12 @@ function scheduleCredentialRetry() {
     credentialRetryTimer = null;
     credentialRetryAttempts += 1;
     if (client || loginInFlight) return;
-    keyring.refreshAvailability(true);
-    if (credentialCandidate().credential) {
+    retryWallet();
+    if (store.credential) {
       void autoRestore();
       return;
     }
-    if (!keyring.available) scheduleCredentialRetry();
+    if (store.persistenceMode === "locked") scheduleCredentialRetry();
   }, 10_000);
 }
 
@@ -5676,7 +5664,7 @@ function scheduleAuthRestoreRetry(): void {
   authRestoreRetryTimer = setTimeout(() => {
     authRestoreRetryTimer = null;
     if (client || loginInFlight) return;
-    if (!credentialCandidate().credential) return;
+    if (!store.credential) return;
     void autoRestore().catch(() => undefined);
   }, delay);
   emit({
@@ -5692,24 +5680,23 @@ async function runAutoRestore(): Promise<void> {
   cancelCredentialRetry();
   // The desktop keyring may have been locked when the module probed it. A
   // throttled call would reuse that stale negative probe, so force this one.
-  keyring.refreshAvailability(true);
-  const candidate = credentialCandidate();
-  const credential = candidate.credential;
+  retryWallet();
+  const credential = store.credential;
   if (!credential) {
     cancelAuthRestoreRetry();
     authRestoreRetryAttempt = 0;
     authDiagnostics.record("auth.restore.skipped", {
-      reason: keyring.available ? "no-credential" : "keyring-unavailable",
+      reason: store.walletAvailable ? "no-credential" : "keyring-unavailable",
     });
-    if (!keyring.available) scheduleCredentialRetry();
+    if (store.persistenceMode === "locked") scheduleCredentialRetry();
     return;
   }
   if (client) return;
   credentialRetryAttempts = 0;
   const generation = authGeneration;
   authDiagnostics.record("auth.restore.start", {
-    source: candidate.source,
-    keyring: keyring.available,
+    source: store.persistenceMode,
+    keyring: store.walletAvailable,
   });
   emit({ type: "auth.restoring" });
   try {
@@ -5722,12 +5709,12 @@ async function runAutoRestore(): Promise<void> {
     await finishAuthentication(next, true);
     cancelAuthRestoreRetry();
     authRestoreRetryAttempt = 0;
-    authDiagnostics.record("auth.restore.ok", { source: candidate.source });
+    authDiagnostics.record("auth.restore.ok", { source: store.persistenceMode });
   } catch (error) {
     client = null;
     const info = errorInfo(error);
     authDiagnostics.record("auth.restore.failed", {
-      source: candidate.source,
+      source: store.persistenceMode,
       code: authErrorCode(error) || info.code,
       retryable: info.retryable,
     });
@@ -5736,16 +5723,8 @@ async function runAutoRestore(): Promise<void> {
     if (isDefinitiveAuthFailure(error)) {
       cancelAuthRestoreRetry();
       authRestoreRetryAttempt = 0;
-      clearCredentialFromWallet(keyring);
-      clearCredentialFromFallback(credentialFallback);
-      // Module-scope migrations would otherwise resurrect this credential.
-      migratedWalletCredential = null;
-      legacyCredential = null;
-      try {
-        await store.clear();
-      } catch {
-        // Best effort: the keyring may be locked or gone.
-      }
+      ACCOUNT_ID = "signed-out";
+      store.dropCredential();
       emit({
         type: "auth.restore_failed",
         code: "SESSION_REJECTED",
@@ -5793,15 +5772,8 @@ async function stageMediaInput(params: any, localId: string): Promise<string> {
   const bytes = decodeMediaBase64(String(params?.base64 ?? "").trim());
   ensurePrivateDirectory(mediaUploadTempDir);
   const path = mediaTempPath(localId);
-  const temp = `${path}.tmp-${process.pid}-${Date.now()}`;
-  try {
-    await writeFileAsync(temp, bytes, { mode: 0o600, flag: "wx" });
-    await renameAsync(temp, path);
-    return path;
-  } catch (error) {
-    await unlinkAsync(temp).catch(() => undefined);
-    throw error;
-  }
+  protectedMedia.write(path, bytes);
+  return path;
 }
 
 function isOwnedMediaTemp(path: string): boolean {
@@ -5814,7 +5786,7 @@ async function removeOwnedMediaTemp(path: string | undefined): Promise<void> {
 }
 
 async function clearMediaUploadTemp(): Promise<void> {
-  await rmAsync(mediaUploadTempDir, { recursive: true, force: true }).catch(() => undefined);
+  await rmAsync(mediaUploadTempDir, { recursive: true, force: true });
 }
 
 function outboxKind(value: unknown, chatId: string): "dm" | "group" | "openchat" {
@@ -5911,9 +5883,11 @@ async function sendRemoteMessage(record: OutboxRecord): Promise<unknown> {
 
 async function sendRemoteMedia(record: OutboxRecord, jobId: string, signal: AbortSignal): Promise<unknown> {
   if (!client || !record.filePath) throw new Error("media upload source is unavailable");
-  const bytes = await mediaWorker.read({ filePath: record.filePath }, jobId, signal);
+  const bytes = isOwnedMediaTemp(record.filePath)
+    ? protectedMedia.bytes(record.filePath)
+    : await mediaWorker.read({ filePath: record.filePath }, jobId, signal);
   mediaWorker.assertActive(signal);
-  const blob = new Blob([bytes], { type: record.mime || "application/octet-stream" });
+  const blob = new Blob([Uint8Array.from(bytes)], { type: record.mime || "application/octet-stream" });
   emit({ type: "media.progress", jobId, phase: "uploading", done: 0, total: bytes.byteLength });
   const objectType = mediaObjectType(record.contentType, record.mime);
   const filename = record.filename || `${objectType}.bin`;
@@ -6204,14 +6178,19 @@ function requireReactionType(value: unknown): number {
 function removeMessageCaches(messageId: string, isSquare: boolean): void {
   const prefix = `${isSquare ? "square" : "talk"}:`;
   mediaPreviewCache.delete(`${prefix}${messageId}`);
+  mediaPreviewCache.delete(`${prefix}${messageId}:full`);
   messageMediaSourceCache.delete(`${prefix}${messageId}`);
 }
 
 async function removeMessageArtifacts(messageId: string, isSquare: boolean): Promise<void> {
   const key = `${isSquare ? "square" : "talk"}:${messageId}`;
+  const account=ACCOUNT_ID;
   removeMessageCaches(messageId, isSquare);
-  database.deleteMedia(ACCOUNT_ID, key);
+  await videoCache.remove(`${account}:${isSquare?"openchat":"talk"}:${messageId}`);
+  database.deleteMedia(account, key);
   await mediaDiskCache.remove(key);
+  database.deleteMedia(account,key+":full");
+  await mediaDiskCache.remove(key+":full");
 }
 
 async function reactToMessage(
@@ -6642,12 +6621,88 @@ async function serveCachedRequest(id: string, method: string, request: any): Pro
   return true;
 }
 
+function importCachedMedia(m:DatabaseMessage) {
+  const square=m.kind==="openchat";
+  const save=(path:string,variant:string,mime:string,name:string)=>{
+    if(!existsSync(path))return;
+    let bytes=Buffer.alloc(0);
+    try {
+      if(protectedMedia.size(path)<=50*1024**2)bytes=protectedMedia.bytes(path);
+    } catch { /* A failed integrity check must not create a usable reference. */ }
+    database.history.media(ACCOUNT_ID,m.chatId,m.id,variant,mime,name,bytes);
+  };
+  if(m.contentType===2){
+    const token=videoCacheToken(`${ACCOUNT_ID}:${square?"openchat":"talk"}:${m.id}`);
+    save(videoCache.pathForToken(token),"video","video/mp4","video.mp4");
+  }else{
+    for(const suffix of ["",":full"]){
+      const key=`${square?"square":"talk"}:${m.id}${suffix}`;
+      const meta=database.getMedia(ACCOUNT_ID,key);
+      if(meta)save(mediaDiskCache.pathFor(key),suffix?"image":"thumbnail",meta.mime,"image");
+    }
+  }
+}
+
 async function handle(request: any) {
   const id = String(request?.id ?? crypto.randomUUID());
   const method = String(request?.method ?? "");
 
   if (request?.version !== undefined && Number(request.version) !== PROTOCOL_VERSION) {
     replyError(id, new Error(`protocol version ${String(request.version)} is unsupported`));
+    return;
+  }
+
+  // Scrolling through an unread preview never invokes the network media fallbacks.
+  if(method==="preview.media"){
+    try{
+      const account=ACCOUNT_ID;
+      const chatId=String(request.params?.chatId??""),messageId=String(request.params?.messageId??"");
+      const current=()=>database.getMessage(account,chatId,messageId);
+      const m=current();
+      if(!parentPort||account==="signed-out"||store.persistenceMode==="locked"||!m||m.unsent||m.status!=="sent"
+        || ![1,2,17].includes(m.contentType??0))throw Error();
+      const square=m.kind==="openchat";
+      const assetKey=(square?"square:":"talk:")+messageId;
+      const videoKey=account+":"+(square?"openchat:":"talk:")+messageId;
+      const video=m.contentType===2?await videoCache.get(videoKey):null;
+      let dataUrl:string|undefined;
+      if(!video){
+        for(const key of [assetKey,assetKey+":full"]){
+          const meta=database.getMedia(account,key);
+          dataUrl=mediaPreviewCache.get(key)??(meta?(await mediaDiskCache.get(key,meta.mime))?.dataUrl:undefined);
+          if(dataUrl)break;
+        }
+      }
+      const latest=current();
+      if(account!==ACCOUNT_ID||!latest||latest.unsent||latest.contentType!==m.contentType)throw Error();
+      emit({id,ok:true,result:{dataUrl,url:video?"liney-media://video/"+videoCacheToken(videoKey):undefined,durationMs:mediaDurationMs(m.raw)}});
+    }catch{replyError(id,new Error("Preview unavailable"));}
+    return;
+  }
+
+  if(method.startsWith("localhistory.")){
+    try {
+      if(!parentPort||temporarySession||store.persistenceMode!=="wallet"||ACCOUNT_ID==="signed-out")throw Error();
+      const action=method.slice("localhistory.".length);
+      const result=database.localHistory(ACCOUNT_ID,action,request.params??{},importCachedMedia);
+      emit({id,ok:true,result});
+    } catch {replyError(id,new Error("Local history unavailable"));}
+    return;
+  }
+
+  if (["drafts.rooms","preview.get","access.set","drafts.discard","drafts.update","drafts.create","jc.internal.agent"].includes(method)) {
+    try {
+      if (ACCOUNT_ID === "signed-out" || store.persistenceMode === "locked") throw new Error("Profile unavailable");
+      const params = request.params ?? {};
+      if (method === "jc.internal.agent" && !parentPort) throw new Error("Unavailable");
+      const result = method === "drafts.rooms" ? database.draftRooms(ACCOUNT_ID)
+        : method === "jc.internal.agent" ? database.automate(ACCOUNT_ID,params)
+        : database.review(ACCOUNT_ID,String(params.chatId ?? ""),method,params);
+      emit({id,ok:true,result});
+      const action = method === "jc.internal.agent" ? params.method : method;
+      if (["drafts.create","drafts.update","drafts.discard"].includes(action))
+        emit({type:"event.drafts.updated",chatId:params.params?.chatId ?? params.chatId});
+    } catch (error) { replyError(id,error); }
     return;
   }
 
@@ -6658,11 +6713,57 @@ async function handle(request: any) {
 
   // Logout must be able to cancel an in-progress session restore instead of
   // waiting behind the restore promise it is meant to invalidate.
-  if (method === "auth.logout") {
-    await clearLocalSession();
-    emit({ type: "auth.logged_out" });
-    emit({ id, ok: true, result: { authenticated: false } });
+  // Internal messages come only from Electron main. The renderer-facing
+  // request handler rejects this entire namespace before serialization.
+  if (parentPort && method.startsWith("jc.internal.")) {
+    try {
+      const { token, start, length } = request.params ?? {};
+      if (method === "jc.internal.reset") {
+        await clearLocalSession();
+        eraseDataKey(keyring);
+        emit({ id, ok: true, result: true });
+        return;
+      }
+      if (!store.credential && !client) throw new Error("Signed out");
+      if (!/^[a-f0-9]{64}$/.test(token) || typeof token !== "string") throw new Error("Invalid token");
+      if (method === "jc.internal.file") {
+        const saved = protectedMedia.bytes(join(stateDir, "file-cache", token));
+        const n = saved.readUInt32BE();
+        if (!n || n > 512 || saved.length <= n + 4) throw new Error("Invalid attachment");
+        emit({ id, ok: true, result: { name: saved.toString("utf8", 4, 4+n), bytes: saved.subarray(4+n) } });
+        return;
+      }
+      const path = videoCache.pathForToken(token);
+      if (method === "jc.internal.size") {
+        emit({ id, ok: true, result: protectedMedia.size(path) });
+        return;
+      }
+      if (method !== "jc.internal.range" || !Number.isSafeInteger(length) || length > 262144)
+        throw new Error("Invalid range");
+      emit({ id, ok: true, result: protectedMedia.bytes(path, start, length) });
+    } catch (error) { replyError(id, error); }
     return;
+  }
+  if (method === "auth.logout") {
+    try {
+      await clearLocalSession();
+      emit({ id, ok: true, result: { authenticated: false } });
+    } catch (error) {
+      replyError(id, error);
+    } finally {
+      emit({ type: "auth.logged_out" });
+      emit({ type: "auth.persistence", mode: store.persistenceMode });
+    }
+    return;
+  }
+
+  if (["auth.qr.start", "auth.password.start", "auth.token", "auth.restore"].includes(method)) {
+    try { store.prepareLogin(); }
+    catch (error) {
+      emit({ type: "auth.persistence", mode: store.persistenceMode });
+      replyError(id, error);
+      return;
+    }
   }
 
   // Retry the stored session without an app restart. The renderer calls this
@@ -6685,7 +6786,7 @@ async function handle(request: any) {
       ok: true,
       result: {
         authenticated: Boolean(client),
-        hasCredential: Boolean(credentialCandidate().credential),
+        hasCredential: Boolean(store.credential),
       },
     });
     return;
@@ -6714,7 +6815,7 @@ async function handle(request: any) {
 
   if (method === "capabilities") {
     const callStatus = callManager.status;
-    const features = ["talk", "openchat", "media", "asset-proxy", "e2ee", "session-restore", "history-sqlite", "outbox", "talk-read-range", "e2ee-media", "forward"];
+    const features = ["preview", "reply-drafts", "talk", "openchat", "media", "asset-proxy", "e2ee", "session-restore", "history-sqlite", "outbox", "talk-read-range", "e2ee-media", "forward"];
     if (callStatus.enabled) features.push("call-audio-1to1");
     if (callStatus.incomingAnswer) features.push("call-audio-incoming");
     features.push("album-read", "profile-update", "note-list", "note-create", "note-edit", "note-delete", "note-like", "note-comment", "note-image-upload", "group-rename", "group-invite", "group-leave", "friend-rename", "friend-favorite", "friend-mute", "friend-hide", "friend-remove", "friend-add-by-phone", "chat-hide", "chat-mute", "friend-block", "group-kick", "group-invite-link", "group-join-by-link", "group-announcements", "chat-hide-server", "group-members", "friend-requests", "account-follow", "chat-bgm", "voom-feed", "birthday-board", "liff-token", "group-pending-invites", "birthday-actions", "profile-avatar-upload");
@@ -7607,6 +7708,11 @@ async function handle(request: any) {
       return;
     }
 
+    if(request.params?.fromPreview && (method==="media.preview"||method==="media.video")){
+      const m=database.getMessage(ACCOUNT_ID,String(request.params.chatId),String(request.params.messageId));
+      if(!m||m.unsent||m.status!=="sent"||(m.kind==="openchat")!==(request.params.kind==="openchat")
+        || !(method==="media.video"?m.contentType===2:[1,17].includes(m.contentType??0)))throw Error("Preview unavailable");
+    }
     if (method === "media.preview" || method === "media.preview.get") {
       const messageId = String(request?.params?.messageId ?? "");
       const kind = String(request?.params?.kind ?? "talk");
@@ -7641,11 +7747,14 @@ async function handle(request: any) {
         chatId,
         isSquare ? "openchat" : undefined,
       );
+      const mediaAccount=ACCOUNT_ID;
       if (stored && Number(stored.contentType) !== 2) throw new Error("ข้อความนี้ไม่ใช่วิดีโอ");
 
       if (!params.refresh) {
         const cached = await videoCache.get(cacheKey);
         if (cached) {
+          if(stored&&mediaAccount===ACCOUNT_ID&&database.history.policy(mediaAccount).media)
+            database.history.media(mediaAccount,stored.chatId,messageId,"video","video/mp4","video.mp4",cached.size>50*1024**2?Buffer.alloc(0):protectedMedia.bytes(cached.path));
           emit({
             id,
             ok: true,
@@ -7662,6 +7771,8 @@ async function handle(request: any) {
 
       const fetched = await fetchMessageVideoBlob(messageId, isSquare, chatId);
       const saved = await videoCache.put(cacheKey, fetched.blob);
+      if(stored&&mediaAccount===ACCOUNT_ID&&database.history.policy(mediaAccount).media)
+        database.history.media(mediaAccount,stored.chatId,messageId,"video","video/mp4","video.mp4",saved.size>50*1024**2?Buffer.alloc(0):protectedMedia.bytes(saved.path));
       emit({
         id,
         ok: true,
@@ -7688,6 +7799,7 @@ async function handle(request: any) {
       // through the E2EE object path; the ordinary message-data endpoint
       // cannot decrypt them.
       const e2ee = kind !== "openchat" && LineJsAdapter.isE2EEFileMessage(stored.raw);
+      const fileAccount=ACCOUNT_ID;
       const downloaded = e2ee
         ? await LineJsAdapter.downloadMediaByE2EE(client, stored.raw).catch((error: unknown) => {
           // Do not leak LINEJS's "reading 'privKey'" TypeError to the bubble.
@@ -7710,10 +7822,14 @@ async function handle(request: any) {
         .replace(/[\\/\0]/g, "_")
         .replace(/^\.+/, "_")
         .slice(0, 120) || fallbackName;
-      const cacheDir = join(dataPath(), "file-cache");
+      const cacheDir = join(stateDir, "file-cache");
       ensurePrivateDirectory(cacheDir);
-      const target = join(cacheDir, safeName.startsWith(`${messageId}-`) ? safeName : `${messageId}-${safeName}`);
-      await writeFileAsync(target, bytes, { mode: 0o600 });
+      const target = createHash("sha256").update(crypto.randomUUID()).digest("hex");
+      if(fileAccount===ACCOUNT_ID)database.history.media(fileAccount,chatId,messageId,stored.contentType===3?"audio":"file",file.type,safeName,bytes);
+      const nameBytes = Buffer.from(safeName);
+      const header = Buffer.alloc(4);
+      header.writeUInt32BE(nameBytes.length);
+      protectedMedia.write(join(cacheDir, target), Buffer.concat([header, nameBytes, bytes]));
       if (downloadedName && !stored.filename) {
         // The decrypted payload carried the real name; surface it on the
         // existing bubble instead of keeping the generic attachment label.
@@ -7736,6 +7852,13 @@ async function handle(request: any) {
       const chatId = kind === "openchat" ? requestedChatId : canonicalTalkIdentityMid(requestedChatId);
       let messageId = String(request?.params?.messageId ?? "");
       if (!chatId) throw new Error("chatId is required");
+
+      if (request.params.previewTime !== undefined) {
+        const room = database.preview(ACCOUNT_ID,chatId,1,true);
+        const last = room.messages.at(-1);
+        if (!last || last.id !== messageId || last.createdTime !== request.params.previewTime || room.latest > last.createdTime)
+          throw new Error("Refresh preview");
+      }
 
       if (kind === "openchat") {
         if (!messageId) {
@@ -7772,6 +7895,13 @@ async function handle(request: any) {
         }
         if (messageId) {
           await LineJsAdapter.markTalkMessageRead(client, chatId, messageId);
+        }
+      }
+      if (request.params.previewTime !== undefined) {
+        const latest = database.preview(ACCOUNT_ID,chatId,1,true);
+        if (latest.latest > request.params.previewTime || latest.messages.at(-1)?.id !== messageId) {
+          emit({id,ok:true,result:{chatId,messageId,read:true,newer:true}});
+          return;
         }
       }
       database.markChatRead(ACCOUNT_ID, chatId);
@@ -7815,7 +7945,11 @@ async function handle(request: any) {
         updatedAt: Date.now(),
         relatedMessageId,
       };
-      database.saveOutbox(ACCOUNT_ID, record);
+      if (request.params.draftRevision !== undefined) {
+        database.approveDraft(ACCOUNT_ID,record,request.params.draftRevision);
+        emit({type:"event.drafts.updated",chatId});
+      }
+      else database.saveOutbox(ACCOUNT_ID, record);
       database.upsertMessage(ACCOUNT_ID, {
         id: localId,
         chatId,
@@ -7890,13 +8024,10 @@ async function handle(request: any) {
               }
               : {}),
           };
-          // media-upload-tmp is removed on startup and only re-created by the
-          // picker path, so a forward must create it and stage the bytes before
-          // anything is persisted (a saved row without a file would otherwise be
-          // retried forever by the outbox).
+          // Stage the encrypted payload before making the outbox row visible.
           if (media) {
             ensurePrivateDirectory(mediaUploadTempDir);
-            await writeFileAsync(record.filePath!, media.bytes, { mode: 0o600, flag: "w" });
+            protectedMedia.write(record.filePath!, media.bytes);
           }
           database.saveOutbox(ACCOUNT_ID, record);
           database.upsertMessage(ACCOUNT_ID, {
@@ -8211,17 +8342,20 @@ async function handle(request: any) {
     }
 
     if (method === "history.clear") {
-      database.deleteHistory(ACCOUNT_ID);
+      syncCoordinator?.cancel();
+      invalidateChatListRefreshes();
+      mediaWorker.cancelAll();
+      database.clearHistory(ACCOUNT_ID);
       await mediaDiskCache.clear();
       await videoCache.clear();
+      await rmAsync(join(stateDir, "file-cache"), { recursive: true, force: true });
       await clearMediaUploadTemp();
       preSyncedMessages.clear();
+      preSyncedChats = null;
+      talkMessageBoxCache.clear();
       mediaPreviewCache.clear();
       messageMediaSourceCache.clear();
       emit({ id, ok: true, result: { cleared: true } });
-      // Compaction can take seconds on a large database; never hold the RPC
-      // (and the UI timeout) while it runs.
-      setTimeout(() => database.compact(), 250);
       return;
     }
 

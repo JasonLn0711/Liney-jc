@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LineyDatabase } from "./database";
+import { LineyDatabase as BaseDatabase } from "./database";
+class LineyDatabase extends BaseDatabase {
+  constructor(path: string) {
+    super(path, process.env.JC_TEST_ENCRYPTED === "1" ? Buffer.alloc(32, 71) : undefined);
+  }
+}
 
 describe("LineyDatabase", () => {
   test("repairs old Flex previews from the latest non-hidden message only", () => {
@@ -381,7 +386,7 @@ describe("LineyDatabase", () => {
     const root = mkdtempSync(join(tmpdir(), "liney-clear-history-test-"));
     const path = join(root, "liney.sqlite");
     const database = new LineyDatabase(path);
-    database.upsertChat("default", { id: "u-peer", kind: "dm", name: "Peer" });
+    database.upsertChat("default", { id: "u-peer", kind: "dm", name: "Peer", preview: "SENTINEL-PRIVATE-MESSAGE", unread: 1 });
     database.upsertMessage("default", {
       id: "secret-1",
       chatId: "u-peer",
@@ -588,9 +593,9 @@ describe("E2EE pending recovery index", () => {
     database.close();
   });
 
-  test("marks recalled history messages as unsent instead of empty bubbles", () => {
+  test("marks recalled history messages as unsent instead of empty bubbles", async () => {
     const root = mkdtempSync(join(tmpdir(), "liney-recall-repair-test-"));
-    const database = new LineyDatabase(join(root, "liney.sqlite"));
+    let database = new LineyDatabase(join(root, "liney.sqlite"));
     const base = {
       chatId: "u-peer", kind: "dm" as const, isMine: false,
       createdTime: 1_700_000_000_000, contentType: 0,
@@ -602,6 +607,15 @@ describe("E2EE pending recovery index", () => {
       id: "normal", contentType: 0, contentMetadata: { UNSENT: "false" },
     } });
 
+    // The write path now masks recalls immediately. Recreate a legacy row to exercise repair.
+    expect(database.getMessage("default","u-peer","recalled")?.unsent).toBe(true);
+    expect(database.markRecalledHistoryMessages("default")).toBe(0);
+    database.close();
+    const {Database}=await import("./runtime/sqlite");
+    const legacy=new Database(join(root,"liney.sqlite"),{key:process.env.JC_TEST_ENCRYPTED==="1"?Buffer.alloc(32,71):undefined});
+    legacy.query("UPDATE messages SET unsent=0,raw_json=? WHERE id='recalled'").run(JSON.stringify({contentMetadata:{UNSENT:"true"}}));
+    legacy.close();
+    database=new LineyDatabase(join(root,"liney.sqlite"));
     expect(database.markRecalledHistoryMessages("default")).toBe(1);
     expect(database.getMessage("default", "u-peer", "recalled")).toMatchObject({
       text: "ยกเลิกข้อความแล้ว",

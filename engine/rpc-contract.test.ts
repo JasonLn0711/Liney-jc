@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface, type Interface } from "node:readline";
-import { mkdtempSync } from "node:fs";
+import { readFileSync, readdirSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { databaseKey } from "./protected-profile";
 import { LineyDatabase } from "./database";
 import { LINEJS_VERSION } from "./linejs/adapter";
 
@@ -41,7 +42,22 @@ function waitForMessage(rl: Interface, child: ChildProcessWithoutNullStreams, pr
 
 describe("engine JSONL contract", () => {
   test("returns versioned responses and structured errors", async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), "liney-rpc-test-"));
+    const testRoot = mkdtempSync(join(tmpdir(), "liney-jc-rpc-test-"));
+    const dataDir = join(testRoot, "liney-jc-engine");
+    mkdirSync(dataDir);
+    // A synthetic wallet and a JC-only legacy credential permit offline cache
+    // access. Do not reach Secret Service or use a real network token.
+    const helper = join(testRoot, "test-wallet");
+    writeFileSync(helper, `#!/bin/sh
+case "$1" in
+  *probe) echo '{"available":true}' ;;
+  *set) cat >"$(dirname "$0")/value-$3" ;;
+  *clear) rm -f "$(dirname "$0")/value-$3" ;;
+  *get) [ -s "$(dirname "$0")/value-$3" ] || { echo '{"available":true,"value":null}'; exit 0; }
+        printf '{"available":true,"value":"%s"}' "$(cat "$(dirname "$0")/value-$3")" ;;
+esac
+`, { mode: 0o700 });
+    writeFileSync(join(dataDir, "auth.json"), JSON.stringify({accessToken: "offline-fixture"}));
     const cachedDatabase = new LineyDatabase(join(dataDir, "liney.sqlite"));
     cachedDatabase.upsertChat("default", {
       id: "u-cached",
@@ -96,7 +112,8 @@ describe("engine JSONL contract", () => {
     const child = spawn(process.execPath, ["run", join(import.meta.dir, "main.ts")], {
       env: {
         ...process.env,
-        LINEY_DATA_DIR: dataDir,
+        LINEY_JC_TEST_ROOT: testRoot,
+        LINEY_JC_WALLET_BINARY: helper,
         LINEY_ENABLE_CALLS: "0",
         LINEY_DISABLE_AUTO_RESTORE: "1",
       },
@@ -129,6 +146,11 @@ describe("engine JSONL contract", () => {
       const cachedChats = await waitForMessage(rl, child, (message) => message.id === "cached-chats");
       expect(cachedChats.ok).toBe(true);
       expect(cachedChats.result).toMatchObject([{ id: "u-cached", name: "Cached friend" }]);
+
+      child.stdin.write(`${JSON.stringify({ id: "peek", version: 1, method: "preview.get", params: { chatId: "u-cached" } })}\n`);
+      const peek = await waitForMessage(rl, child, message => message.id === "peek");
+      expect(peek.result).toMatchObject({scope:"off", drafts:[], messages:[{id:"cached-call",contentType:6},{id:"cached-message",text:"ยังเปิดดูได้ตอนออฟไลน์"}]});
+      expect(JSON.stringify(peek.result)).not.toContain('"raw":');
 
       child.stdin.write(`${JSON.stringify({ id: "cached-messages", version: 1, method: "message.list", params: { chatId: "u-cached", kind: "talk", limit: 1 } })}\n`);
       const cachedMessages = await waitForMessage(rl, child, (message) => message.id === "cached-messages");
@@ -178,6 +200,18 @@ describe("engine JSONL contract", () => {
       const passwordError = await waitForMessage(rl, child, (message) => message.id === "password-missing");
       expect(passwordError.ok).toBe(false);
       expect(passwordError.error).toMatchObject({ code: "ENGINE_ERROR", retryable: false });
+
+      child.stdin.write(JSON.stringify({ id: "out", version: 1, method: "auth.logout" }) + "\n");
+      expect((await waitForMessage(rl, child, message => message.id === "out")).ok).toBe(true);
+      const item = readdirSync(testRoot).find(f => f.endsWith(":data-key"))!;
+      const key = databaseKey(Buffer.from(readFileSync(join(testRoot, item), "utf8"), "base64"), item.split(":")[1]);
+      const saved = new LineyDatabase(join(dataDir, "liney.sqlite"), key);
+      expect(saved.getMessage("default", "u-cached", "cached-message")?.text).toBe("ยังเปิดดูได้ตอนออฟไลน์");
+      saved.close();
+      child.stdin.write(JSON.stringify({ id: "signed-out", version: 1, method: "chat.list" }) + "\n");
+      const signedOut = await waitForMessage(rl, child, message => message.id === "signed-out");
+      expect(JSON.stringify(signedOut)).not.toContain("Cached friend");
+      expect(signedOut.ok ? signedOut.result : (signedOut.error as any).code).toEqual(signedOut.ok ? [] : "NOT_AUTHENTICATED");
 
       child.stdin.write(`${JSON.stringify({ id: "reconnect-1", version: 1, method: "auth.reconnect", params: {} })}\n`);
       const reconnect = await waitForMessage(rl, child, (message) => message.id === "reconnect-1");

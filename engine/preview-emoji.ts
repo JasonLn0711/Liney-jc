@@ -36,9 +36,9 @@ function replacementPayload(raw: unknown): unknown {
  * contentMetadata.REPLACE carrying the UTF-16 range and the sticon asset.
  * compactPreview collapses whitespace, which shifts those ranges, so only a
  * message made of nothing but emoji is accepted; partial ranges are dropped
- * rather than guessed.
+ * rather than guessed. The room preview retains the exact text, including gaps.
  */
-export function previewEmojiFromRaw(text: unknown, raw: unknown): PreviewEmoji[] {
+export function previewEmojiFromRaw(text: unknown, raw: unknown, exactText=false): PreviewEmoji[] {
   const source = String(text ?? "");
   if (!source) return [];
   const replace = replacementPayload(raw);
@@ -64,8 +64,8 @@ export function previewEmojiFromRaw(text: unknown, raw: unknown): PreviewEmoji[]
   ranges.sort((left, right) => left.start - right.start);
   let cursor = 0;
   for (const range of ranges) {
-    if (range.start !== cursor || range.end > source.length) return [];
+    if (range.start < cursor || (!exactText && range.start !== cursor) || range.end > source.length) return [];
     cursor = range.end;
   }
-  return cursor === source.length ? ranges : [];
+  return exactText || cursor === source.length ? ranges : [];
 }

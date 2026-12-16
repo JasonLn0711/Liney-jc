@@ -1,25 +1,20 @@
+import {serveAutomation} from "./automation.mjs";
+import { installPermissions } from "./permissions.mjs";
 /**
  * Liney Electron shell. React UI and LINEJS are reused verbatim.
  * This is an isolated preview until live session, packaging and security QA pass.
  */
-import { app, BrowserWindow, ipcMain, dialog, Notification, shell, clipboard, ClipboardItem, Menu, Tray, protocol, net, session } from "electron";
-import updater from "electron-updater";
-const { autoUpdater } = updater;
+import { cleanResetRemainder, desktopPrivacy, profileEraser, safeToPreview, temporaryProfile, watchTemporaryProfile } from "./privacy.mjs";
+import { app, powerMonitor, BrowserWindow, ipcMain, dialog, Notification, nativeImage, shell, clipboard, ClipboardItem, Menu, Tray, protocol, net, session } from "electron";
 import { Worker } from "node:worker_threads";
 import { createHash, randomUUID } from "node:crypto";
-import { writeFile, mkdir, rename, stat } from "node:fs/promises";
-import { createWriteStream, existsSync, readFileSync, statSync, unlinkSync } from "node:fs";
+import { writeFile, mkdir } from "node:fs/promises";
+import { readlinkSync, statfsSync, lstatSync, mkdirSync, rmSync, existsSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFile, execFileSync } from "node:child_process";
-import { Readable, Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
-import semver from "semver";
+import { execFileSync } from "node:child_process";
 import { getEditActionCalls, hasNativeEditShortcuts, installFindShortcut, installNativeEditMenu, installNativeEditShortcuts, installQuitShortcut, resetEditActionCalls } from "./edit-menu.mjs";
 import { resolveUpdaterConfig } from "./updater-config.mjs";
-import {
-  assetEntry, detectSystemPackage, parseLatestYml, selectLatestRelease, systemInstallCommand, updateAssetName,
-} from "./package-updater.mjs";
 import { channelFromManifest, resolveRuntimePaths } from "./runtime-paths.mjs";
 import { isPermittedNavigation } from "./navigation.mjs";
 import { CONTENT_SECURITY_POLICY } from "./csp.mjs";
@@ -29,6 +24,9 @@ import { handleLineyMediaRequest } from "./media-protocol.mjs";
 import { resolveDownloadFolder, uniqueDownloadPath } from "./download-paths.mjs";
 import { assertSaveSize, sanitizeSuggestedName, savePayloadBytes } from "./save-file.mjs";
 
+const headless = process.argv.includes("--jc-headless");
+app.enableSandbox();
+app.commandLine.appendSwitch("disable-http-cache");
 protocol.registerSchemesAsPrivileged([
   {scheme:"lineyapp",privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}},
   {scheme:"liney-media",privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}}
@@ -44,24 +42,39 @@ function packagedBuildChannel() {
     const manifest = JSON.parse(readFileSync(path.join(app.getAppPath(), "package.json"), "utf8"));
     return channelFromManifest(manifest);
   } catch (error) {
-    // A packaged build with an unreadable manifest must not fall back to the
-    // preview directory, which may hold another install's refresh token.
-    console.error("Liney manifest is unreadable; using the isolated stable channel:", error?.message || error);
-    return "stable";
+    throw new Error("Cannot identify Liney JC build channel", { cause: error });
   }
 }
-const runtime = resolveRuntimePaths({
+const persistentProfile = resolveRuntimePaths({
   isPackaged: bundled,
   buildChannel: packagedBuildChannel(),
   env: process.env,
   home: app.getPath("home"),
   xdgDataHome: process.env.XDG_DATA_HOME,
 });
-app.setName("Liney");
-const appVersion = app.getVersion();
-const stateDir = runtime.stateDir;
-if (runtime.userDataDir) app.setPath("userData", stateDir);
 process.umask(0o077);
+const runtime = { ...persistentProfile };
+if (process.argv.includes("--jc-temporary")) {
+  const temporary = temporaryProfile(persistentProfile);
+  watchTemporaryProfile(temporary);
+  Object.assign(runtime, {stateDir:temporary.stateDir,configDir:temporary.configDir,temporary:true});
+}
+app.setName(runtime.temporary ? "Liney JC · Temporary" : "Liney JC");
+const appVersion = app.getVersion();
+const jcVersion = JSON.parse(readFileSync(new URL("./jc-releases.json", import.meta.url), "utf8")).at(-1).version;
+const stateDir = runtime.stateDir;
+for (const dir of [stateDir, runtime.configDir]) {
+  if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error("Refusing a symlinked Liney JC profile");
+  }
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+}
+const eraseProfile = runtime.temporary ? null : profileEraser(runtime);
+const privacy = desktopPrivacy(runtime.configDir, powerMonitor, () =>
+  dialog.showErrorBox("Liney JC", "Could not lock the desktop. Please lock it manually."));
+let resetting = false;
+app.setPath("userData", stateDir);
+app.setPath("sessionData", stateDir);
 const icon = path.join(root, "branding/icons/128x128.png");
 
 // Two Liney windows sharing one data dir race on the same refresh token: the
@@ -74,14 +87,15 @@ const primaryInstance = app.requestSingleInstanceLock({ version: appVersion });
 if (!primaryInstance) app.quit();
 
 // Bundled helpers are executed by LINEJS's Node Worker, not by Chromium.
-// When packaged, all five are unpacked next to app.asar, so we never depend
+// When packaged, all six are unpacked next to app.asar, so we never depend
 // on a previously installed /usr/bin/liney-* or a developer's build folder.
 const nativeRoot = bundled && root.endsWith(".asar")
   ? root.slice(0,-5)+".asar.unpacked"
   : root;
 const nativeDir = path.join(nativeRoot,"electron/native");
-const helperNames = ["liney-media","liney-audio","liney-screen","liney-screen-wayland","liney-screen-x11"];
+const helperNames = ["jc-wallet","liney-media","liney-audio","liney-screen","liney-screen-wayland","liney-screen-x11"];
 const helperVariables = {
+  "jc-wallet":"LINEY_JC_WALLET_BINARY",
   "liney-media":"LINEY_MEDIA_BINARY",
   "liney-audio":"LINEY_AUDIO_BINARY",
   "liney-screen":"LINEY_SCREEN_BINARY",
@@ -90,19 +104,35 @@ const helperVariables = {
 };
 function bundledHelperEnvironment() {
   const env={};
-  for (const name of helperNames) {
+  const manifest=JSON.parse(readFileSync(path.join(nativeDir,"jc-integrity.json"),"utf8"));
+  for (const name of [...helperNames, "jc-sqlite.node"]) {
     const filename=path.join(nativeDir,name);
     let details;
     try {details=statSync(filename);} catch {
       throw new Error("Required native helper missing from Liney package: "+name);
     }
-    if (!details.isFile() || details.size<100000 || !(details.mode & 0o111))
+    if (!lstatSync(filename).isFile() || (details.mode & 0o022) ||
+        createHash("sha256").update(readFileSync(filename)).digest("hex") !== manifest[name])
+      throw new Error("Native integrity check failed: "+name);
+    if (name === "jc-sqlite.node") continue;
+    if (!details.isFile() || details.size<(name==="jc-wallet"?4096:100000) || !(details.mode & 0o111))
       throw new Error("Native helper cannot execute: "+name);
     env[helperVariables[name]]=filename;
   }
   return env;
 }
 const windows = new Map();
+const messageToasts = new Map();
+const recalledToasts = new Set();
+let historyLocked = false;
+powerMonitor.on("lock-screen",()=>{
+  historyLocked=true;
+  broadcast("liney:engine:event",{type:"event.history.lock"});
+});
+powerMonitor.on("unlock-screen",()=>{
+  historyLocked=false;
+  broadcast("liney:engine:event",{type:"event.history.unlock"});
+});
 let engine = null;
 let engineStarting = null;
 const pending = new Map();
@@ -115,338 +145,7 @@ function quitApp() {
   closeToTray = false;
   app.quit();
 }
-const appImagePath = process.env.APPIMAGE || process.env.LINEY_APPIMAGE;
-const flatpakRuntime = existsSync("/.flatpak-info") || Boolean(process.env.FLATPAK_ID);
-const installedPackageName = runtime.channel === "preview" ? "liney-preview" : "liney";
-const detectedSystemPackage = flatpakRuntime
-  ? ""
-  : detectSystemPackage({ execFile: execFileSync, packageName: installedPackageName });
-// Diagnostic override for support and headless tests; normal launches never
-// need it because the package can be detected from APPIMAGE/dpkg/rpm/flatpak.
-const packageKindOverride = String(process.env.LINEY_PACKAGE_KIND || "").trim();
-const packageKind = ["appimage", "deb", "rpm", "flatpak"].includes(packageKindOverride)
-  ? packageKindOverride
-  : flatpakRuntime
-    ? "flatpak"
-    : String(appImagePath || "").trim()
-      ? "appimage"
-      : detectedSystemPackage;
-const updaterConfig = resolveUpdaterConfig({
-  isPackaged: app.isPackaged,
-  // Wrappers that extract the AppImage do not always export APPIMAGE; the
-  // update target already accepts LINEY_APPIMAGE, so the config must too (#71).
-  appImagePath,
-  packageKind,
-  feedUrlEnv: process.env.LINEY_UPDATE_FEED_URL,
-  updateChannelEnv: process.env.LINEY_UPDATE_CHANNEL || runtime.channel,
-});
-const updateChannel = updaterConfig.displayChannel;
-let updateState = {
-  status: "idle",
-  channel: updateChannel,
-  version: app.getVersion(),
-  packageKind: updaterConfig.packageKind ?? null,
-  managed: Boolean(updaterConfig.managed),
-  availableVersion: null,
-  releaseNotes: "",
-  percent: 0,
-  error: null,
-};
-let updateConfigured = false;
-function publishUpdateState(patch) {
-  updateState = {
-    ...updateState,
-    ...patch,
-    channel: updateChannel,
-    version: app.getVersion(),
-    packageKind: updaterConfig.packageKind ?? null,
-    managed: Boolean(updaterConfig.managed),
-  };
-  broadcast("liney:desktop:event", { name: "liney:updater:event", payload: updateState });
-}
-function notifiedUpdateVersion() {
-  try {
-    const value = JSON.parse(readFileSync(path.join(app.getPath("userData"), "update-notified.json"), "utf8"));
-    return typeof value?.version === "string" ? value.version : "";
-  } catch {
-    return "";
-  }
-}
-
-async function rememberNotifiedUpdate(version) {
-  try {
-    await writeFile(path.join(app.getPath("userData"), "update-notified.json"), JSON.stringify({ version }), { mode: 0o600 });
-  } catch {
-    // A failed marker only means the user may see the notice again.
-  }
-}
-
-function configureUpdater() {
-  // DEB/RPM builds use the release asset + system package manager instead of
-  // electron-updater, which only knows how to replace an AppImage.
-  if (updaterConfig.installer === "package") return true;
-  if (!updaterConfig.configured) return false;
-  autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = false;
-  autoUpdater.allowPrerelease = updaterConfig.allowPrerelease;
-  // Keep autoUpdater.channel as default (latest) so both GitHub and generic
-  // feeds resolve `latest-linux.yml`. Setting it to "preview"/"stable" would
-  // make electron-updater look for `preview-linux.yml` which electron-builder
-  // never generates. Preview/Stable separation comes from GitHub stable vs
-  // prerelease tags (allowPrerelease) or from the generic URL subfolder.
-  if (updaterConfig.provider === "generic" && updaterConfig.url) {
-    autoUpdater.setFeedURL({ provider: "generic", url: updaterConfig.url });
-  }
-  // Default GitHub provider needs no setFeedURL: electron-builder bakes
-  // `app-update.yml` (owner Cytech-Team, repo Liney) into the packaged app.
-  autoUpdater.on("checking-for-update", () => publishUpdateState({ status: "checking", error: null }));
-  autoUpdater.on("update-available", info => {
-    const releaseNotes = typeof info.releaseNotes === "string" ? info.releaseNotes : Array.isArray(info.releaseNotes) ? info.releaseNotes.map(note => note.note || "").join("\n") : "";
-    publishUpdateState({ status: "available", availableVersion: info.version, releaseNotes, percent: 0 });
-    // One notice per version: a dismissed update must not pop up on every
-    // launch, while a newer release still gets its own notice.
-    if (Notification.isSupported() && notifiedUpdateVersion() !== String(info.version)) {
-      const toast = new Notification({
-        title: "Liney update available",
-        body: `Version ${info.version} is ready. Click to open the update panel.`,
-      });
-      toast.on("click", () => {
-        const win = windows.get("main");
-        if (win && !win.isDestroyed()) {
-          if (win.isMinimized()) win.restore();
-          win.show();
-          win.focus();
-          win.webContents.send("liney:desktop:event", { name: "liney:open-updater", payload: {} });
-        }
-      });
-      toast.show();
-      void rememberNotifiedUpdate(String(info.version));
-    }
-  });
-  autoUpdater.on("update-not-available", () => publishUpdateState({ status: "current", availableVersion: null, releaseNotes: "", percent: 0, error: null }));
-  autoUpdater.on("download-progress", progress => publishUpdateState({ status: "downloading", percent: Math.max(0, Math.min(100, Math.round(progress.percent || 0))) }));
-  autoUpdater.on("update-downloaded", info => publishUpdateState({ status: "downloaded", availableVersion: info.version, percent: 100, error: null }));
-  autoUpdater.on("error", error => publishUpdateState({ status: "error", availableVersion: null, releaseNotes: "", error: String(error?.message || error).slice(0, 500) }));
-  updateConfigured = true;
-  return true;
-}
-async function checkForUpdates() {
-  if (updaterConfig.installer === "package") return checkPackageUpdate();
-  if (!updateConfigured) {
-    const reason = updaterConfig.reason || "Update feed is not configured";
-    publishUpdateState({ status: "unconfigured", error: reason });
-    return updateState;
-  }
-  publishUpdateState({ status: "checking", error: null });
-  await autoUpdater.checkForUpdates();
-  return updateState;
-}
-
-let packageUpdate = null;
-
-function execFileAsync(command, args, options = {}) {
-  return new Promise((resolve, reject) => {
-    execFile(command, args, options, (error, stdout, stderr) => {
-      if (error) {
-        error.stdout = stdout;
-        error.stderr = stderr;
-        reject(error);
-        return;
-      }
-      resolve({ stdout, stderr });
-    });
-  });
-}
-
-function commandAvailable(name) {
-  try {
-    execFileSync("which", [name], { stdio: "ignore", timeout: 3_000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Release the instance lock before the updated build starts. Without this the
- * relaunched AppImage sees the old process as primary and exits, which looked
- * like "the Update button closed Liney" (follow-up to #71/#72).
- */
-function prepareUpdateRestart() {
-  quitting = true;
-  closeToTray = false;
-  destroyTray();
-  try {
-    app.releaseSingleInstanceLock();
-  } catch {
-    // Not holding the lock (or already released) is fine.
-  }
-}
-
-function updateHeaders() {
-  return { "User-Agent": `Liney/${appVersion}`, Accept: "application/vnd.github+json" };
-}
-
-async function fetchUpdateText(url) {
-  const response = await net.fetch(url, { headers: updateHeaders(), redirect: "follow" });
-  if (!response.ok) throw new Error(`Update feed returned HTTP ${response.status}`);
-  return response.text();
-}
-
-async function readLatestManifest(url) {
-  const latest = parseLatestYml(await fetchUpdateText(url));
-  if (!latest.version) throw new Error("Update manifest is invalid");
-  return latest;
-}
-
-function githubRepoBase() {
-  return `https://github.com/${updaterConfig.owner || "Cytech-Team"}/${updaterConfig.repo || "Liney"}`;
-}
-
-function githubAssetUrl(tag, name) {
-  return `${githubRepoBase()}/releases/download/${tag}/${encodeURIComponent(name)}`;
-}
-
-async function checkPackageUpdate() {
-  publishUpdateState({ status: "checking", error: null });
-  try {
-    let version = "";
-    let releaseNotes = "";
-    let manifestUrl = "";
-    let assetName = "";
-    let asset = null;
-    let downloadUrl = "";
-    let tag = "";
-    if (updaterConfig.provider === "generic" && updaterConfig.url) {
-      manifestUrl = `${updaterConfig.url}latest-linux.yml`;
-      const latest = await readLatestManifest(manifestUrl);
-      if (!semver.gt(latest.version, appVersion)) {
-        packageUpdate = null;
-        publishUpdateState({ status: "current", availableVersion: null, releaseNotes: "", percent: 0, error: null });
-        return updateState;
-      }
-      version = latest.version;
-      tag = `v${version}`;
-      assetName = updateAssetName(updaterConfig.packageKind, version);
-      asset = assetEntry(latest, assetName);
-      downloadUrl = /^https?:\/\//i.test(asset?.url ?? "")
-        ? asset.url
-        : `${updaterConfig.url}${encodeURIComponent(assetName)}`;
-    } else {
-      const api = `https://api.github.com/repos/${updaterConfig.owner || "Cytech-Team"}/${updaterConfig.repo || "Liney"}/releases?per_page=40`;
-      const response = await net.fetch(api, { headers: updateHeaders() });
-      if (!response.ok) throw new Error(`GitHub releases returned HTTP ${response.status}`);
-      const release = selectLatestRelease(await response.json(), {
-        channel: updaterConfig.displayChannel,
-        currentVersion: appVersion,
-      });
-      if (!release) {
-        packageUpdate = null;
-        publishUpdateState({ status: "current", availableVersion: null, releaseNotes: "", percent: 0, error: null });
-        return updateState;
-      }
-      version = release.version;
-      tag = release.tag_name || `v${version}`;
-      releaseNotes = String(release.body ?? "");
-      assetName = updateAssetName(updaterConfig.packageKind, version);
-      manifestUrl = `${githubRepoBase()}/releases/download/${tag}/latest-linux.yml`;
-      const latest = await readLatestManifest(manifestUrl);
-      asset = assetEntry(latest, assetName);
-      downloadUrl = githubAssetUrl(tag, assetName);
-    }
-    if (!asset) throw new Error(`No ${assetName || "update asset"} in the release manifest`);
-    packageUpdate = { version, releaseNotes, asset, url: downloadUrl, file: null };
-    publishUpdateState({
-      status: "available",
-      availableVersion: version,
-      releaseNotes,
-      percent: 0,
-      error: null,
-    });
-    return updateState;
-  } catch (error) {
-    packageUpdate = null;
-    publishUpdateState({ status: "error", availableVersion: null, error: String(error?.message || error).slice(0, 500) });
-    return updateState;
-  }
-}
-
-async function downloadVerified(url, destination, expectedSha, expectedSize, onProgress) {
-  if (!expectedSha) throw new Error("Update manifest has no SHA-512 checksum");
-  const response = await net.fetch(url, { headers: updateHeaders(), redirect: "follow" });
-  if (!response.ok || !response.body) throw new Error(`Download failed (HTTP ${response.status})`);
-  const total = Number(response.headers.get("content-length") || expectedSize || 0);
-  let received = 0;
-  const hash = createHash("sha512");
-  const meter = new Transform({
-    transform(chunk, _encoding, callback) {
-      received += chunk.length;
-      hash.update(chunk);
-      if (total > 0) onProgress(Math.min(99, Math.round((received / total) * 100)));
-      callback(null, chunk);
-    },
-  });
-  try {
-    await pipeline(Readable.fromWeb(response.body), meter, createWriteStream(destination, { mode: 0o600 }));
-  } catch (error) {
-    try { unlinkSync(destination); } catch { /* partial file */ }
-    throw error;
-  }
-  const digest = hash.digest("base64");
-  if (expectedSha && digest !== expectedSha) {
-    try { unlinkSync(destination); } catch { /* partial file */ }
-    throw new Error("Update checksum did not match the release manifest");
-  }
-  if (expectedSize && received !== expectedSize) {
-    try { unlinkSync(destination); } catch { /* partial file */ }
-    throw new Error("Update size did not match the release manifest");
-  }
-  return received;
-}
-
-async function downloadPackageUpdate() {
-  if (!packageUpdate || updateState.status !== "available") {
-    throw new Error("No verified package update is available to download");
-  }
-  const folder = path.join(stateDir, "updates");
-  await mkdir(folder, { recursive: true, mode: 0o700 });
-  const destination = path.join(folder, path.basename(packageUpdate.asset.url));
-  const temporary = destination + ".part";
-  try { unlinkSync(temporary); } catch { /* absent */ }
-  publishUpdateState({ status: "downloading", percent: 0, error: null });
-  await downloadVerified(
-    packageUpdate.url,
-    temporary,
-    packageUpdate.asset.sha512,
-    packageUpdate.asset.size,
-    (percent) => publishUpdateState({ status: "downloading", percent }),
-  );
-  await rename(temporary, destination);
-  packageUpdate.file = destination;
-  publishUpdateState({ status: "downloaded", availableVersion: packageUpdate.version, percent: 100, error: null });
-  return updateState;
-}
-
-async function installPackageUpdate() {
-  if (!packageUpdate?.file) throw new Error("Update has not been downloaded and verified");
-  let tool = "auto";
-  if (updaterConfig.packageKind === "rpm") {
-    tool = commandAvailable("dnf") ? "dnf" : commandAvailable("zypper") ? "zypper" : "rpm";
-  }
-  const command = systemInstallCommand(updaterConfig.packageKind, packageUpdate.file, tool);
-  if (!command) throw new Error("This package type cannot be installed in-app");
-  try {
-    await execFileAsync(command.command, command.args, { timeout: 15 * 60_000 });
-  } catch (error) {
-    const detail = String(error?.stderr || error?.message || error).trim().slice(0, 500);
-    publishUpdateState({ status: "error", error: `Package installation failed: ${detail}` });
-    throw error;
-  }
-  prepareUpdateRestart();
-  app.relaunch();
-  app.quit();
-  return true;
-}
+const updateState = resolveUpdaterConfig({ channel: runtime.channel, version: appVersion });
 
 function broadcast(type, payload) {
   for (const win of windows.values()) {
@@ -469,9 +168,9 @@ function createTray() {
     const nextTray = new Tray(icon);
     // A stale close-to-tray process is otherwise invisible; the tooltip is the
     // one place a user can see which build is holding the instance lock (#71).
-    nextTray.setToolTip(`Liney ${appVersion}`);
+    nextTray.setToolTip(`Liney JC v${jcVersion}`);
     nextTray.setContextMenu(Menu.buildFromTemplate([
-      { label: "Open Liney", click: () => {
+      { label: "Open Liney JC", click: () => {
         const win = windows.get("main");
         if (win && !win.isDestroyed()) {
           if (win.isMinimized()) win.restore();
@@ -514,6 +213,7 @@ function engineRejectAll(reason) {
   pending.clear();
 }
 async function ensureEngine() {
+  if (resetting) throw new Error("Profile reset in progress");
   if (engine && engine.threadId !== -1) return;
   if (engineStarting) return engineStarting;
   engineStarting = (async () => {
@@ -521,10 +221,17 @@ async function ensureEngine() {
     const location = path.join(nativeRoot, "electron/dist/engine.mjs");
     if (!existsSync(location)) throw new Error("LINEJS Engine bundle missing. Run npm run electron:engine");
     const worker = new Worker(location, {
-      env: {...process.env, ...bundledHelperEnvironment(), LINEY_DATA_DIR:stateDir, LINEY_CREDENTIAL_NAMESPACE:runtime.credentialNamespace},
+      workerData: runtime,
+      env: {...process.env, ...bundledHelperEnvironment()},
     });
     engine = worker;
     worker.on("message", (packet) => {
+      if(packet?.type==="event.message.unsent"){
+        const key=packet.payload.chatId+":"+packet.payload.messageId;
+        messageToasts.get(key)?.close();
+        recalledToasts.add(key);
+        setTimeout(()=>recalledToasts.delete(key),60000).unref();
+      }
       if (packet && typeof packet.type === "string" && !packet.id) broadcast("liney:engine:event", packet);
       if (!packet || typeof packet.id !== "string") return;
       const entry = pending.get(packet.id);
@@ -572,10 +279,10 @@ async function stopEngine() {
   ]);
   if(current.threadId!==-1) await current.terminate();
 }
+const devUrl = bundled ? undefined : process.env.LINEY_JC_DEV_URL;
 function loadApp(win, pathQuery="") {
   const file = path.join(root,"dist/index.html");
-  const dev = process.env.LINEY_ELECTRON_DEV_URL;
-  if(dev) return win.loadURL(dev + (pathQuery || ""));
+  if(devUrl) return win.loadURL(devUrl + (pathQuery || ""));
   if(!existsSync(file)) throw new Error("React production build missing; run npm run electron:web");
   return win.loadURL("lineyapp://app/index.html" + (pathQuery ? "?" + pathQuery.replace(/^\?/,"") : ""));
 }
@@ -584,7 +291,7 @@ function createWindow(label="main", opts={}) {
     autoHideMenuBar:true,
     width:opts.width||1160,height:opts.height||760,
     minWidth:opts.minWidth||740,minHeight:opts.minHeight||520,
-    title: opts.title||"Liney",icon,
+    title: opts.title||"Liney JC",icon,
     backgroundColor:"#101318",show:false,
     webPreferences:{
       preload:path.join(base,"preload.cjs"),
@@ -612,7 +319,7 @@ function createWindow(label="main", opts={}) {
   // rest of the title, so append instead of replacing it.
   win.on("page-title-updated", (event, title) => {
     event.preventDefault();
-    win.setTitle(`${title} · ${appVersion}`);
+    win.setTitle(`${title} · v${jcVersion} · ${appVersion}`);
   });
   windows.set(label,win);
   win.on("closed",()=>windows.delete(label));
@@ -634,6 +341,7 @@ function createWindow(label="main", opts={}) {
             authDialog: Boolean(document.querySelector(".auth-modal")),
             logoLoaded: Boolean(document.querySelector(".auth-brand img")?.naturalWidth),
             bridge: Boolean(window.lineyDesktop),
+            sandboxed: window.lineyDesktop?.sandboxed === true,
           })`);
           const skipShortcutInput = process.env.LINEY_ELECTRON_SMOKE_SKIP_SHORTCUT_INPUT === "1";
           const nativeEditShortcuts = skipShortcutInput ? null : await verifyNativeEditShortcuts(win);
@@ -643,10 +351,10 @@ function createWindow(label="main", opts={}) {
           const appMenu=Menu.getApplicationMenu();
           const editMenu=appMenu?.items?.find(item=>item.label==="Edit");
           const editItems=(editMenu?.submenu?.items ?? []).map(item=>({label:item.label,role:item.role,accelerator:item.accelerator,registerAccelerator:item.registerAccelerator}));
-          const outcome={...checks,nativeHelpers:Object.keys(helpers).length,menuHidden:!win.isMenuBarVisible(),nativeEditMenu:hasNativeEditShortcuts(appMenu),editItems,nativeEditShortcuts,shortcutInputSkipped:skipShortcutInput,cspViolations:cspViolations.length,enginePong:Boolean(pong),renderer:"React original",system:"Electron"};
+          const outcome={...checks,channel:runtime.channel,temporary:Boolean(runtime.temporary),updatesDisabled:updateState.managed,nativeHelpers:Object.keys(helpers).length,menuHidden:!win.isMenuBarVisible(),nativeEditMenu:hasNativeEditShortcuts(appMenu),editItems,nativeEditShortcuts,shortcutInputSkipped:skipShortcutInput,cspViolations:cspViolations.length,enginePong:Boolean(pong),renderer:"React original",system:"Electron"};
           console.log("LINEY_ELECTRON_SMOKE_RESULT="+JSON.stringify(outcome));
           const shortcutsPassed=skipShortcutInput || Object.values(nativeEditShortcuts).every(Boolean);
-          app.exit(checks.authDialog && checks.logoLoaded && checks.bridge && outcome.nativeHelpers===5 && outcome.menuHidden && outcome.nativeEditMenu && shortcutsPassed && cspViolations.length===0 && Boolean(pong) ? 0 : 3);
+          app.exit(checks.authDialog && checks.logoLoaded && checks.bridge && checks.sandboxed && outcome.nativeHelpers===6 && outcome.menuHidden && outcome.nativeEditMenu && shortcutsPassed && cspViolations.length===0 && Boolean(pong) ? 0 : 3);
         }catch(e){console.error("LINEY_ELECTRON_SMOKE_ERROR="+(e?.stack || String(e)));app.exit(4);}
       },1000);
     });
@@ -656,16 +364,22 @@ function createWindow(label="main", opts={}) {
     return {action:"deny"};
   });
   win.webContents.on("will-navigate",(event,url)=>{
-    if(!isPermittedNavigation(url, process.env.LINEY_ELECTRON_DEV_URL)) event.preventDefault();
+    if(!isPermittedNavigation(url, devUrl)) event.preventDefault();
   });
   loadApp(win,opts.query||"").catch(error=>{console.error("React UI load failed:",error.message);});
   return win;
 }
-const avatarFolder = path.join(stateDir,"notification-avatars");
-const avatarPath = key => path.join(avatarFolder,key+".png");
+const avatars = new Map();
+const openFiles = new Set();
+function releaseFiles() {
+  avatars.clear();
+  for (const item of openFiles) item.cleanup();
+  openFiles.clear();
+}
+powerMonitor.on("lock-screen", releaseFiles);
 function isTrustedSender(event) {
   const frameUrl = event?.senderFrame?.url || "";
-  return isPermittedNavigation(frameUrl, process.env.LINEY_ELECTRON_DEV_URL);
+  return isPermittedNavigation(frameUrl, devUrl);
 }
 
 /**
@@ -681,6 +395,54 @@ function handleIpc(channel, handler) {
 
 async function runDesktopCommand(command,args={},owner=null) {
   switch(command) {
+    case "privacy_later": quitApp(); return true;
+    case "privacy_status":
+      return { ...privacy.status(), temporary: Boolean(runtime.temporary) };
+    case "privacy_set":
+      if (owner !== windows.get("main") || typeof args.enabled !== "boolean") throw new Error("Invalid setting");
+      return privacy.set(args.enabled);
+    case "privacy_return": {
+      if (owner !== windows.get("main") || !runtime.temporary) throw new Error("Invalid profile");
+      app.relaunch({args:process.argv.slice(1).filter(arg => arg !== "--jc-temporary")});
+      quitApp();
+      return true;
+    }
+    case "privacy_temporary": {
+      if (owner !== windows.get("main") || runtime.temporary) throw new Error("Invalid temporary launch");
+      app.relaunch({args:[...process.argv.slice(1), "--jc-temporary"]});
+      quitApp();
+      return true;
+    }
+    case "privacy_reset": {
+      if (owner !== windows.get("main") || !eraseProfile || resetting) throw new Error("Reset unavailable");
+      const zh = args.language === "zh-TW", th = args.language === "th";
+      const {response} = await dialog.showMessageBox(owner, {
+        type:"warning", cancelId:0, defaultId:0,
+        buttons: zh ? ["取消", "刪除並結束"] : th ? ["ยกเลิก","ลบแล้วออก"] : ["Cancel","Delete and quit"],
+        message: "Liney JC (" + runtime.channel + ")",
+        detail: zh ? "刪除此版本所有本機帳號的登入資料、金鑰、聊天紀錄、待傳訊息、快取和設定。保留 LINE 伺服器資料及另存的檔案。此操作無法復原。" :
+          th ? "ลบข้อมูลเข้าสู่ระบบ คีย์ ประวัติ ข้อความที่รอส่ง แคช และการตั้งค่าทุกบัญชีในรุ่นนี้เท่านั้น ย้อนกลับไม่ได้" :
+          "Permanently delete sign-ins, keys, history, pending sends, caches and settings for every local account in this channel. Files saved elsewhere and LINE server data stay intact.",
+      });
+      if (response !== 1 || resetting) return false;
+      await ensureEngine();
+      resetting = true;
+      try {
+        await requestEngine("jc.internal.reset", {}, 30000);
+        releaseFiles();
+        await stopEngine();
+        await session.defaultSession.clearStorageData();
+        await session.defaultSession.clearCache();
+        for (const win of windows.values()) win.hide();
+        eraseProfile();
+        cleanResetRemainder(runtime);
+        app.exit(0);
+      } catch {
+        dialog.showErrorBox("Liney JC", zh ? "重設未完成。請解鎖鑰匙圈並檢查檔案權限後重試。" : "Reset incomplete. Unlock the wallet and check file permissions before retrying.");
+        app.exit(1);
+      }
+      return true;
+    }
     case "save_file": {
       const suggested = sanitizeSuggestedName(args?.suggestedName || `liney-${Date.now()}.png`);
       const folder = resolveDownloadFolder({
@@ -699,30 +461,33 @@ async function runDesktopCommand(command,args={},owner=null) {
       return { saved: true, path: result.filePath };
     }
     case "updater_state":
-      return updateState;
+      return { ...updateState, jcVersion };
     case "check_for_updates":
-      return checkForUpdates();
     case "download_update":
-      if (updaterConfig.installer === "package") return downloadPackageUpdate();
-      if (!updateConfigured || updateState.status !== "available") throw new Error("No verified update is available to download");
-      publishUpdateState({ status: "downloading", percent: 0, error: null });
-      await autoUpdater.downloadUpdate();
-      return updateState;
     case "install_update":
-      if (updaterConfig.installer === "package") return installPackageUpdate();
-      if (!updateConfigured || updateState.status !== "downloaded") throw new Error("Update has not been downloaded and verified");
-      prepareUpdateRestart();
-      autoUpdater.quitAndInstall(false, true);
-      return true;
+      throw new Error(updateState.error);
     case "open_path": {
-      // Only files Liney downloaded into its own cache can be opened from the
-      // renderer; never hand shell.openPath an arbitrary path.
-      const target = path.resolve(String(args.path || ""));
-      const cacheRoot = path.resolve(stateDir, "file-cache") + path.sep;
-      if (!target.startsWith(cacheRoot)) throw new Error("Path is outside the Liney file cache");
-      const failure = await shell.openPath(target);
-      if (failure) throw new Error(failure);
-      return true;
+      // A local viewer requires a real file. Use private tmpfs only for the
+      // explicit open action and never accept a renderer-selected disk path.
+      const token = args?.path;
+      if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) throw new Error("Invalid attachment");
+      if (statfsSync("/dev/shm").type !== 0x01021994) throw new Error("Private memory filesystem unavailable");
+      const { name, bytes } = await requestEngine("jc.internal.file", { token });
+      const filename = sanitizeSuggestedName(name);
+      if (!filename || filename !== path.basename(filename) || /\.desktop$/i.test(filename))
+        throw new Error("Unsupported attachment");
+      const item = temporaryProfile(runtime, "/dev/shm");
+      openFiles.add(item);
+      const expire = () => { item.cleanup(); openFiles.delete(item); };
+      try {
+        watchTemporaryProfile(item);
+        const target = path.join(path.dirname(item.stateDir), filename);
+        await writeFile(target, bytes, { mode: 0o600, flag:"wx" });
+        const failure = await shell.openPath(target);
+        if (failure) throw new Error("Unable to open attachment");
+        setTimeout(expire, 5 * 60_000).unref();
+        return true;
+      } catch (error) { expire(); throw error; }
     }
     case "set_close_to_tray": {      if (args.enabled) {
         // Never hide the only window unless Electron successfully created a
@@ -737,13 +502,20 @@ async function runDesktopCommand(command,args={},owner=null) {
     }
     case "set_autostart": {
       const enabled = Boolean(args.enabled);
-      const autostartDir = path.join(app.getPath("home"), ".config", "autostart");
-      const autostartFile = path.join(autostartDir, "dev.cytechteam.liney.desktop");
+      if (runtime.temporary || !bundled || process.env.LINEY_JC_TEST_ROOT) return { enabled: false };
+      const autostartDir = path.join(path.dirname(runtime.configDir), "autostart");
+      const autostartFile = path.join(autostartDir, path.basename(stateDir) + ".desktop");
+      const managed=path.join(autostartDir,"io.github.jasonln0711.LineyJC.Preview.desktop");
+      if(runtime.channel==="preview"&&lstatSync(managed,{throwIfNoEntry:false})?.isSymbolicLink()
+        &&path.basename(readlinkSync(managed))===path.basename(managed)){
+        if(enabled)return {enabled:true};
+        unlinkSync(managed);
+      }
       if (!enabled) {
         try { unlinkSync(autostartFile); } catch { /* already absent */ }
         return { enabled: false };
       }
-      const target = String(process.env.APPIMAGE || process.env.LINEY_APPIMAGE || process.execPath || "").trim();
+      const target = String(process.env.APPIMAGE || process.execPath || "").trim();
       if (!target || !existsSync(target)) throw new Error("Liney executable path is unavailable for autostart");
       await mkdir(autostartDir, { recursive: true, mode: 0o700 });
       await writeFile(autostartFile, autostartEntry(target), { mode: 0o600 });
@@ -761,16 +533,20 @@ async function runDesktopCommand(command,args={},owner=null) {
       const hasTarget = Object.values(target).every((value) => value.length > 0 && value.length <= 256);
       const eventName = isCall ? "liney://call-notification-open" : "liney://notification-open";
       if (Notification.isSupported()) {
-        const options = { title: String(args.title || "Liney").slice(0, 150), body: String(args.body || "").slice(0, 1000) };
+        const preview = await safeToPreview(privacy.status().enabled, powerMonitor.getSystemIdleState(300));
+        const options = !preview ? {title:"Liney JC", body:isCall ? "Incoming call" : "New message"} : { title: String(args.title || "Liney JC").slice(0, 150), body: String(args.body || "").slice(0, 1000) };
         if (typeof args.sound === "boolean") options.silent = !args.sound;
         const avatarKey = String(args.avatarKey || "");
-        if (!isCall && /^[a-f0-9]{64}$/.test(avatarKey)) {
-          const cached = avatarPath(avatarKey);
-          try {
-            if (existsSync(cached)) options.icon = cached;
-          } catch { /* fall back to the default app icon */ }
+        if (preview && !isCall && /^[a-f0-9]{64}$/.test(avatarKey)) {
+          if (avatars.has(avatarKey)) options.icon = avatars.get(avatarKey);
         }
         const toast = new Notification(options);
+        if(!isCall&&hasTarget){
+          const key=target.chatId+":"+target.messageId;
+          if(recalledToasts.has(key))return null;
+          messageToasts.set(key,toast);
+          toast.once("close",()=>messageToasts.delete(key));
+        }
         toast.on("click", () => {
           const win = windows.get("main");
           if (!win || win.isDestroyed()) return;
@@ -795,15 +571,18 @@ async function runDesktopCommand(command,args={},owner=null) {
     case "notification_avatar_cached": {
       const key=String(args.key||"");
       if(!/^[a-f0-9]{64}$/.test(key)) return false;
-      try{await stat(avatarPath(key));return true;}catch{return false;}
+      return avatars.has(key);
     }
     case "store_notification_avatar": {
       const key=String(args.key||"");const data=String(args.dataUrl||"");
       if(!/^[a-f0-9]{64}$/.test(key)||!/^data:image\/(?:png|jpeg|webp);base64,/.test(data)||data.length>4200000) throw new Error("Invalid avatar");
       const bytes=Buffer.from(data.slice(data.indexOf(",")+1),"base64");
       if(bytes.length>3100000) throw new Error("Avatar too large");
-      await mkdir(avatarFolder,{recursive:true,mode:0o700});
-      await writeFile(avatarPath(key),bytes,{mode:0o600});return null;
+      const image = nativeImage.createFromBuffer(bytes);
+      if (image.isEmpty()) return null;
+      avatars.set(key, image.resize({width:96,height:96}));
+      if (avatars.size > 128) avatars.delete(avatars.keys().next().value);
+      return null;
     }
     case "start_call_tone":
     case "stop_call_tone":
@@ -952,6 +731,42 @@ async function verifyNativeEditShortcuts(win) {
 
 app.whenReady().then(async()=>{
   if (!primaryInstance) return;
+  if (!runtime.temporary) {
+    try {
+      const server=serveAutomation(stateDir,params=>requestEngine("jc.internal.agent",params));
+      app.once("before-quit",()=>server.close());
+    } catch { console.warn("Local automation requires a private profile"); }
+  }
+  if (headless) {
+    let stopping=false;
+    async function finish(code) {
+      if (stopping) return;
+      stopping=true;
+      await stopEngine();
+      app.exit(code);
+    }
+    process.once("SIGTERM",()=>void finish(0));
+    process.once("SIGINT",()=>void finish(0));
+    try {
+      await ensureEngine();
+      engine.once("exit",()=>{if (!stopping) void finish(1);});
+      const state=await requestEngine("capabilities");
+      console.log("Liney headless ready",state.storage.mode);
+      if (state.storage.mode === "locked") {
+        const retry=setInterval(async()=>{
+          try {
+            await requestEngine("auth.reconnect",{},120000);
+            const next=await requestEngine("capabilities");
+            if (next.storage.mode !== "locked") clearInterval(retry);
+          } catch { /* Remain locked until the wallet becomes available. */ }
+        },60000);
+        retry.unref();
+      }
+    } catch { console.error("Liney headless startup failed"); await finish(1); }
+    return;
+  }
+  installPermissions(session.defaultSession, devUrl);
+  setInterval(() => { void privacy.check(); }, 5000).unref();
   // Keep standard Edit roles for native text controls; the menu bar remains hidden per window.
   installNativeEditMenu(Menu, { onQuit: quitApp });
   // Without a will-download handler Electron cancels renderer downloads, so
@@ -993,10 +808,20 @@ app.whenReady().then(async()=>{
   // hands the renderer only an opaque token, never a filesystem path.
   protocol.handle("liney-media",(request)=>handleLineyMediaRequest({
     request,
-    folder:path.join(stateDir,"video-cache"),
+    read:requestEngine,
   }));
   handleIpc("liney:engine:start",async()=>{await ensureEngine();return true;});
   handleIpc("liney:engine:request",async(_event,method,params,timeout)=>{
+    if (typeof method !== "string" || method.startsWith("jc.internal.")) throw new Error("Private engine method");
+    if (method === "auth.logout") releaseFiles();
+    if(method.startsWith("localhistory.")){
+      const allowed=()=>!historyLocked && windows.get("main")?.webContents===_event.sender && powerMonitor.getSystemIdleState(300)!=="locked";
+      if(!allowed())throw Error("Locked");
+      await ensureEngine();
+      const result=await requestEngine(method,params,timeout);
+      if(!allowed())throw Error("Locked");
+      return result;
+    }
     await ensureEngine();
     return requestEngine(method,params,timeout);
   });
@@ -1028,14 +853,10 @@ app.whenReady().then(async()=>{
   if (process.env.LINEY_ELECTRON_TEST_NOENGINE !== "1") {
     // Don't start LINEJS without user action; the React UI starts it when ready.
   }
-  configureUpdater();
   createWindow();
-  if (updateConfigured || updaterConfig.installer === "package") {
-    setTimeout(() => { void checkForUpdates().catch(() => {}); }, 30000);
-  }
 });
 app.on("second-instance",(_event,_argv,_workingDirectory,additionalData)=>{
-  if (!primaryInstance) return;
+  if (!primaryInstance || headless || _argv.includes("--jc-headless")) return;
   const win = windows.get("main");
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore();
@@ -1050,8 +871,8 @@ app.on("second-instance",(_event,_argv,_workingDirectory,additionalData)=>{
       type: "info",
       buttons: ["OK"],
       defaultId: 0,
-      message: `Liney ${appVersion} is already running`,
-      detail: `This launch is Liney ${incomingVersion}. Quit the running app (Ctrl+Q or the tray menu) before starting the new build.`,
+      message: `Liney JC ${appVersion} is already running`,
+      detail: `This launch is Liney JC ${incomingVersion}. Quit the running app (Ctrl+Q or the tray menu) before starting the new build.`,
     };
     const owner = win && !win.isDestroyed() ? win : undefined;
     const shown = owner ? dialog.showMessageBox(owner, details) : dialog.showMessageBox(details);
@@ -1059,5 +880,14 @@ app.on("second-instance",(_event,_argv,_workingDirectory,additionalData)=>{
   }
 });
 app.on("window-all-closed",()=>{if(!closeToTray)app.quit();});
-app.on("before-quit",()=>{quitting=true;closeToTray=false;destroyTray();});
+app.on("before-quit",()=>{releaseFiles();quitting=true;closeToTray=false;destroyTray();});
 app.on("will-quit",()=>{if(engine)void stopEngine();});
+if (runtime.temporary) {
+  app.on("quit", () => {
+    // Remove sensitive files promptly even if the desktop ends the watcher.
+    for (const dir of [runtime.stateDir,runtime.configDir]) {
+      try { rmSync(dir, {recursive:true,force:true}); }
+      catch { console.error("Temporary profile cleanup incomplete"); }
+    }
+  });
+}

@@ -1,3 +1,6 @@
+import {stickerUrlFromRaw} from "./sticker";
+import {LocalHistory} from "./local-history";
+import {createHash, randomBytes, randomUUID} from "node:crypto";
 import { Database } from "./runtime/sqlite";
 import { chmodSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
@@ -40,6 +43,7 @@ export type OfficialAccountRow = {
 };
 
 export type DatabaseMessage = {
+  updatedTime?: number;
   serverId?: string;
   id: string;
   chatId: string;
@@ -130,12 +134,14 @@ function fromMessageJson(value: unknown): unknown {
 
 export class LineyDatabase {
   readonly path: string;
+  readonly history: LocalHistory;
   private readonly db: Database;
 
-  constructor(path: string) {
+  constructor(path: string, key?: Buffer) {
     this.path = path;
-    ensurePrivateDirectory(dirname(path));
-    this.db = new Database(path, { create: true });
+    if (path !== ":memory:") ensurePrivateDirectory(dirname(path));
+    this.db = new Database(path, { create: true, key });
+    try {
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;");
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS accounts (
@@ -247,6 +253,12 @@ export class LineyDatabase {
       );
       CREATE INDEX IF NOT EXISTS recent_emoji_used
         ON recent_emoji(account_id, last_used DESC);
+      CREATE TABLE IF NOT EXISTS agent_grants (
+        account_id TEXT, chat_id TEXT, digest TEXT UNIQUE, scope TEXT, PRIMARY KEY(account_id,chat_id)
+      );
+      CREATE TABLE IF NOT EXISTS reply_drafts (
+        account_id TEXT, chat_id TEXT, id TEXT PRIMARY KEY, owner TEXT, text TEXT, reply_to TEXT, revision INTEGER
+      );
       CREATE TABLE IF NOT EXISTS outbox (
         account_id TEXT NOT NULL,
         local_id TEXT NOT NULL,
@@ -392,6 +404,9 @@ export class LineyDatabase {
     if (!outboxColumns.some((column) => column.name === "relation_service_code")) {
       this.db.exec("ALTER TABLE outbox ADD COLUMN relation_service_code TEXT");
     }
+    this.history = new LocalHistory(this.db, Boolean(key) && path !== ":memory:");
+    } catch (error) { this.db.close(); throw error; }
+    if (path === ":memory:") return;
     for (const file of [path, `${path}-wal`, `${path}-shm`]) {
       if (existsSync(file)) {
         try { chmodSync(file, 0o600); } catch { /* best effort */ }
@@ -493,6 +508,7 @@ export class LineyDatabase {
         "SELECT * FROM chats WHERE account_id = ? AND chat_id = ? AND kind = 'dm' LIMIT 1",
       ).get(accountId, target) as Record<string, unknown> | null;
       if (!sourceChat || !targetChat) return false;
+      this.history.merge(accountId,source,target);
 
       const now = Date.now();
       this.db.query("INSERT OR IGNORE INTO messages(account_id, chat_id, kind, id, server_id, text, filename, content_type, is_mine, created_time, sender_id, sender_name, sender_avatar_url, is_official_account, post_notification_json, reactions_json, reply_to_id, unsent, status, raw_json, updated_at) SELECT account_id, ?, kind, id, server_id, text, filename, content_type, is_mine, created_time, sender_id, sender_name, sender_avatar_url, is_official_account, post_notification_json, reactions_json, reply_to_id, unsent, status, raw_json, updated_at FROM messages WHERE account_id = ? AND chat_id = ?").run(target, accountId, source);
@@ -524,6 +540,7 @@ export class LineyDatabase {
         target,
       );
 
+      for(const r of this.db.query("SELECT id FROM history_items WHERE account_id=? AND chat_id=? AND recalled>0").all(accountId,target))this.maskUnsent(accountId,target,r.id);
       this.db.query("DELETE FROM messages WHERE account_id = ? AND chat_id = ?").run(accountId, source);
       this.db.query("DELETE FROM chats WHERE account_id = ? AND chat_id = ?").run(accountId, source);
       this.db.query("UPDATE talk_identity_aliases SET canonical_mid = ? WHERE account_id = ? AND canonical_mid = ?").run(target, accountId, source);
@@ -569,7 +586,7 @@ export class LineyDatabase {
   /** Move a legacy/default account only when the destination has no data. */
   rekeyAccount(fromAccountId: string, toAccountId: string): boolean {
     if (!fromAccountId || !toAccountId || fromAccountId === toAccountId) return fromAccountId === toAccountId;
-    const tables = ["accounts", "chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "hidden_items", "talk_identity_aliases", "recent_stickers", "recent_emoji"] as const;
+    const tables = ["history_policy","history_items","history_versions","history_files","history_chunks","accounts", "chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "hidden_items", "talk_identity_aliases", "recent_stickers", "recent_emoji"] as const;
     return this.transactionResult(() => {
       for (const table of tables) {
         const existing = this.db.query(`SELECT 1 FROM ${table} WHERE account_id = ? LIMIT 1`).get(toAccountId);
@@ -625,6 +642,7 @@ export class LineyDatabase {
       asJson(chat.raw),
       now,
     );
+    if(chat.preview)this.db.query("UPDATE chats SET preview='',raw_json=NULL WHERE account_id=? AND chat_id=? AND EXISTS(SELECT 1 FROM messages WHERE account_id=? AND chat_id=? AND unsent=1 AND created_time=chats.last_message_time)").run(accountId,chat.id,accountId,chat.id);
     if (chat.historyState) {
       this.db.query(
         "UPDATE chats SET history_state = ?, updated_at = ? WHERE account_id = ? AND chat_id = ?",
@@ -644,7 +662,8 @@ export class LineyDatabase {
    */
   deleteChat(accountId: string, chatId: string): void {
     this.transaction(() => {
-      for (const table of ["chats", "chat_members", "messages", "hidden_messages"] as const) {
+      this.history.pause(accountId,chatId);
+      for (const table of ["agent_grants", "reply_drafts", "chats", "chat_members", "messages", "hidden_messages"] as const) {
         this.db.query(`DELETE FROM ${table} WHERE account_id = ? AND chat_id = ?`).run(accountId, chatId);
       }
       this.db.query("DELETE FROM outbox WHERE account_id = ? AND chat_id = ?").run(accountId, chatId);
@@ -823,7 +842,24 @@ export class LineyDatabase {
     return this.attachPreviewEmoji(accountId, chats);
   }
 
+  localHistory(account: string, method:string, params:Record<string,unknown>,importMedia?:(message:DatabaseMessage)=>void) {
+    return this.transactionResult(()=>this.history.request(account,method,params,()=>{
+      for(const row of this.db.query("SELECT * FROM messages WHERE account_id=? AND unsent=0 AND is_mine=0 AND status='sent'").all(account)){
+        const m=this.messageFromRow(row);
+        this.history.capture(account,m,"import");
+        if(params.media===true && (m.contentType===1 || m.contentType===2))importMedia?.(m);
+      }
+    }));
+  }
+
   upsertMessage(accountId: string, message: DatabaseMessage, serverId?: string): void {
+    this.transaction(()=>this.writeMessage(accountId,message,serverId));
+  }
+
+  private writeMessage(accountId: string, message: DatabaseMessage, serverId?: string): void {
+    const recalled=this.history.capture(accountId,{...message,serverId:serverId??message.serverId})
+      || this.db.query("SELECT 1 FROM messages WHERE account_id=? AND chat_id=? AND id=? AND unsent=1").get(accountId,message.chatId,message.id);
+    if(recalled) Object.assign(message,{unsent:true,text:"ยกเลิกข้อความแล้ว",filename:undefined,contentType:0,raw:undefined,reactions:undefined,replyToId:undefined,postNotification:undefined});
     const now = Date.now();
     this.db.query(`
       INSERT INTO messages(
@@ -873,6 +909,7 @@ export class LineyDatabase {
     this.db.query(
       "UPDATE chats SET history_state = 'available', updated_at = ? WHERE account_id = ? AND chat_id = ?",
     ).run(now, accountId, message.chatId);
+    if(recalled)this.maskUnsent(accountId,message.chatId,message.id);
   }
 
   reconcileMessage(accountId: string, localId: string, message: DatabaseMessage, serverId?: string): void {
@@ -896,13 +933,13 @@ export class LineyDatabase {
         this.db.query("DELETE FROM messages WHERE account_id = ? AND chat_id = ? AND id = ?")
           .run(accountId, message.chatId, localId);
       }
-      this.upsertMessage(accountId, reconciled, serverId);
+      this.writeMessage(accountId, reconciled, serverId);
     });
   }
 
   upsertMessages(accountId: string, messages: DatabaseMessage[]): void {
     this.transaction(() => {
-      for (const message of messages) this.upsertMessage(accountId, message);
+      for (const message of messages) this.writeMessage(accountId, message);
     });
   }
 
@@ -1050,11 +1087,13 @@ export class LineyDatabase {
         stored?.server_id ?? undefined,
       ].filter((value): value is string => Boolean(value)))];
       for (const hiddenId of hiddenIds) {
+        this.history.remove(accountId,chatId,hiddenId);
         this.db.query(`
           INSERT OR IGNORE INTO hidden_messages(account_id, chat_id, kind, message_id, hidden_at)
           VALUES (?, ?, ?, ?, ?)
         `).run(accountId, chatId, kind, hiddenId, now);
       }
+      this.history.sweep(accountId);
       this.db.query(`
         DELETE FROM messages
         WHERE account_id = ? AND chat_id = ? AND (id = ? OR server_id = ?)
@@ -1073,6 +1112,13 @@ export class LineyDatabase {
   }
 
   markMessageUnsent(accountId: string, chatId: string, id: string): void {
+    this.transaction(()=>this.maskUnsent(accountId,chatId,id));
+  }
+
+  private maskUnsent(accountId:string,chatId:string,id:string){
+    this.history.recall(accountId,chatId,id);
+    this.db.query("UPDATE chats SET preview='',raw_json=NULL WHERE account_id=? AND chat_id=? AND last_message_time<=(SELECT created_time FROM messages WHERE account_id=? AND chat_id=? AND (id=? OR server_id=?))").run(accountId,chatId,accountId,chatId,id,id);
+    this.db.query("UPDATE messages SET raw_json=NULL,reply_to_id=NULL WHERE account_id=? AND chat_id=? AND reply_to_id=?").run(accountId,chatId,id);
     this.db.query(`
       UPDATE messages SET
         text = 'ยกเลิกข้อความแล้ว', filename = NULL, content_type = 0,
@@ -1612,7 +1658,7 @@ export class LineyDatabase {
   }
 
   /** Local full-text search for one conversation; hidden messages never match. */
-  searchMessages(accountId: string, chatId: string, query: string, limit = 200): Array<{
+  searchMessages(accountId: string, chatId: string, query: string, limit = 200, sentOnly = false): Array<{
     id: string;
     text: string;
     createdTime: number;
@@ -1626,7 +1672,7 @@ export class LineyDatabase {
     const rows = this.db.query(`
       SELECT m.id, m.text, m.created_time, m.sender_name, m.is_mine
       FROM messages m
-      WHERE m.account_id = ? AND m.chat_id = ? AND m.text LIKE ? ESCAPE '\\'
+      WHERE m.account_id = ? AND m.chat_id = ? AND (? = 0 OR (m.unsent = 0 AND m.status = 'sent')) AND m.text LIKE ? ESCAPE '\\'
         AND NOT EXISTS (
           SELECT 1 FROM hidden_messages h
           WHERE h.account_id = m.account_id AND h.chat_id = m.chat_id
@@ -1634,7 +1680,7 @@ export class LineyDatabase {
         )
       ORDER BY m.created_time DESC, m.id DESC
       LIMIT ?
-    `).all(accountId, channel, `%${escaped}%`, Math.max(1, Math.min(limit, 500))) as Array<Record<string, unknown>>;
+    `).all(accountId, channel, Number(sentOnly), `%${escaped}%`, Math.max(1, Math.min(limit, 500))) as Array<Record<string, unknown>>;
     return rows.map((row) => ({
       id: String(row.id),
       text: String(row.text ?? ""),
@@ -1642,6 +1688,132 @@ export class LineyDatabase {
       ...(row.sender_name ? { senderName: String(row.sender_name) } : {}),
       isMine: Boolean(row.is_mine),
     }));
+  }
+
+  draftRooms(account: string) {
+    return this.db.query("SELECT DISTINCT chat_id AS id FROM reply_drafts WHERE account_id=?")
+      .all(account).map((row: {id:string}) => row.id);
+  }
+
+  revokeAgents(account: string) {
+    this.db.query("DELETE FROM agent_grants WHERE account_id=?").run(account);
+  }
+
+  preview(account: string, chatId: string, limit = 80, desktop=false) {
+    const chat = this.db.query("SELECT name, kind, unread, last_message_time AS latest FROM chats WHERE account_id=? AND chat_id=?")
+      .get(account, chatId) as {name:string;kind:ChatKind;unread:number;latest:number} | null;
+    if (!chat) throw new Error("Room unavailable");
+    const messages = this.listMessages(account, chatId, limit)
+      .filter(m => (desktop || !m.unsent) && m.status === "sent")
+      .map(({id, text, isMine, createdTime, senderName, contentType,unsent,raw,filename}) => {
+        const row={id, text: unsent?"":text ?? "", isMine, createdTime, senderName, contentType};
+        if(unsent)return {...row,unsent:true};
+        if(!desktop)return row;
+        const emoji=previewEmojiFromRaw(text,raw,true);
+        const stickerUrl=contentType===7?stickerUrlFromRaw(raw):undefined;
+        const source = raw as {text?: string; lineyE2eeDecodeError?: boolean} | undefined;
+        const placeholder = contentType === 0 && (source?.lineyE2eeDecodeError ||
+          (!source?.text && (text === "ข้อความใหม่" || text === "ข้อความเข้ารหัส — ไม่สามารถถอดรหัสได้")));
+        return {...row,filename,stickerUrl,...(placeholder?{placeholder:true}:{}),...(emoji.length?{emoji}:{})};
+      });
+    return { ...chat, chatId, messages };
+  }
+
+  review(account: string, chatId: string, action: string, params: Record<string, unknown>, agent = false) {
+    const room = this.preview(account, chatId, 100,!agent && action==="preview.get");
+    const grant = this.db.query("SELECT digest, scope FROM agent_grants WHERE account_id=? AND chat_id=?")
+      .get(account, chatId) as {digest:string;scope:string} | null;
+    if (!agent && action === "access.set") {
+      if (params.scope === "off") {
+        this.db.query("DELETE FROM agent_grants WHERE account_id=? AND chat_id=?").run(account, chatId);
+        return {scope:"off"};
+      }
+      if (params.scope !== "read" && params.scope !== "draft") throw new Error("Invalid scope");
+      const token = randomBytes(32).toString("hex");
+      this.db.query("INSERT OR REPLACE INTO agent_grants VALUES (?,?,?,?)")
+        .run(account, chatId, createHash("sha256").update(token).digest("hex"), params.scope);
+      return {token, scope:params.scope};
+    }
+    const drafts = this.db.query("SELECT id, text, reply_to AS replyTo, revision, owner FROM reply_drafts WHERE account_id=? AND chat_id=? ORDER BY rowid")
+      .all(account, chatId) as Array<{id:string;text:string;replyTo:string|null;revision:number;owner:string}>;
+    const visible = drafts.filter(d => !agent || d.owner === grant?.digest)
+      .map(({id,text,replyTo,revision}) => ({id,text,replyTo,revision,chatId}));
+    if (!agent && action === "preview.get") return {...room, drafts:visible, scope:grant?.scope ?? "off"};
+    if (action === "drafts.list") return visible;
+    const existing = visible.find(d => d.id === params.id);
+    if (action === "drafts.show" && existing) return existing;
+    if (agent && grant?.scope !== "draft") throw new Error("Draft permission required");
+    if (action !== "drafts.create" && (!existing || existing.revision !== params.revision)) throw new Error("Refresh draft");
+    if (action === "drafts.discard" && existing) {
+      this.db.query("DELETE FROM reply_drafts WHERE account_id=? AND id=?").run(account, existing.id);
+      return {discarded:true};
+    }
+    const text = typeof params.text === "string" ? params.text.trim() : "";
+    if (!text || text.length > 5000 || text.includes("\0")) throw new Error("Invalid text");
+    if (action === "drafts.create") {
+      if (drafts.length >= 20) throw new Error("Draft limit");
+      const replyTo = params.replyTo ?? null;
+      if (replyTo !== null && !room.messages.some(m => m.id === replyTo && !m.unsent)) throw new Error("Unknown message");
+      const id = randomUUID();
+      this.db.query("INSERT INTO reply_drafts VALUES (?,?,?,?,?,?,1)")
+        .run(account, chatId, id, agent ? grant!.digest : "", text, replyTo as string|null);
+      return {chatId,id,text,replyTo,revision:1};
+    }
+    if (action === "drafts.update" && existing) {
+      this.db.query("UPDATE reply_drafts SET text=?,owner=?,revision=revision+1 WHERE account_id=? AND id=?")
+        .run(text, agent ? grant!.digest : "", account, existing.id);
+      return {...existing,text,revision:existing.revision+1};
+    }
+    throw new Error("Unknown action");
+  }
+
+  automate(account: string, request: any) {
+    if (request?.version !== 1 || !Array.isArray(request.tokens) || !request.tokens.length || request.tokens.length > 64)
+      throw new Error("Denied");
+    const rooms = new Set<string>();
+    for (const token of request.tokens) {
+      if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) throw new Error("Denied");
+      const row = this.db.query("SELECT chat_id FROM agent_grants WHERE account_id=? AND digest=?")
+        .get(account, createHash("sha256").update(token).digest("hex")) as {chat_id:string}|null;
+      if (row) rooms.add(row.chat_id);
+    }
+    for (const hidden of this.listHiddenItems(account, "chat")) rooms.delete(hidden.id);
+    if (!rooms.size) throw new Error("Denied");
+    const {method, params:p} = request;
+    if (!p || typeof p !== "object" || Array.isArray(p)) throw new Error("Invalid params");
+    if (method === "chats.list") return [...rooms].map(id => {
+      const {name,kind,unread,latest} = this.preview(account,id,1);
+      return {id,name,kind,unread,latest};
+    }).filter(c => !p.unreadOnly || c.unread > 0).sort((a,b) => b.latest-a.latest);
+    if (method === "messages.search") {
+      if (typeof p.query !== "string" || !p.query.trim() || (p.chatId !== undefined && !rooms.has(p.chatId))) throw new Error("Invalid search");
+      return [...rooms].filter(id => !p.chatId || p.chatId === id).flatMap(chatId =>
+        this.searchMessages(account,chatId,p.query,100,true).map(m => ({...m,chatId})))
+        .sort((a,b) => b.createdTime-a.createdTime).slice(0,100);
+    }
+    if (!rooms.has(p.chatId)) throw new Error("Denied");
+    if (method === "messages.list") {
+      const limit = p.limit ?? 50;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Invalid limit");
+      return this.preview(account,p.chatId,limit).messages;
+    }
+    if (typeof method !== "string" || !method.startsWith("drafts.")) throw new Error("Denied");
+    return this.review(account,p.chatId,method,p,true);
+  }
+
+  approveDraft(account: string, record: OutboxRecord, revision: number) {
+    this.transaction(() => {
+      const draft = this.db.query("SELECT reply_to FROM reply_drafts WHERE account_id=? AND chat_id=? AND id=? AND revision=?")
+        .get(account,record.chatId,record.localId,revision) as {reply_to:string|null}|null;
+      if (!draft || (draft.reply_to ?? undefined) !== record.relatedMessageId) throw new Error("Refresh draft");
+      if (draft.reply_to) {
+        const original = this.getMessage(account,record.chatId,draft.reply_to);
+        if (!original || original.unsent || this.isMessageHidden(account,record.chatId,record.kind,draft.reply_to))
+          throw new Error("Original no longer available");
+      }
+      this.saveOutbox(account,record);
+      this.db.query("DELETE FROM reply_drafts WHERE account_id=? AND id=?").run(account,record.localId);
+    });
   }
 
   saveOutbox(accountId: string, record: OutboxRecord): void {
@@ -1952,6 +2124,10 @@ export class LineyDatabase {
 
   deleteHistory(accountId: string): void {
     this.transaction(() => {
+      this.history.clear(accountId);
+      this.db.query("UPDATE chats SET preview = '', unread = 0, history_state = 'unavailable' WHERE account_id = ?").run(accountId);
+      this.revokeAgents(accountId);
+      this.db.query("DELETE FROM reply_drafts WHERE account_id = ?").run(accountId);
       this.db.query("DELETE FROM messages WHERE account_id = ?").run(accountId);
       this.db.query("DELETE FROM hidden_messages WHERE account_id = ?").run(accountId);
       this.db.query("DELETE FROM outbox WHERE account_id = ?").run(accountId);
@@ -1965,18 +2141,10 @@ export class LineyDatabase {
     });
   }
 
-  /**
-   * Removed rows must not remain readable in free pages or in the WAL.
-   * Compaction is best effort and never reports failure after the delete
-   * committed; callers may defer it off the request path.
-   */
   compact(): void {
-    try {
-      this.db.exec("VACUUM");
-      this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    } catch {
-      // Disk full or a transient lock: secure_delete already zeroed the rows.
-    }
+    this.db.exec("VACUUM");
+    const row = this.db.query("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy?: number };
+    if (!row || row.busy !== 0) throw new Error("History cleared but checkpoint incomplete");
   }
 
   clearHistory(accountId: string): void {
@@ -1986,7 +2154,8 @@ export class LineyDatabase {
 
   clearAccount(accountId: string): void {
     this.transaction(() => {
-      for (const table of ["chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "talk_identity_aliases", "recent_stickers", "recent_emoji"] as const) {
+      this.history.clear(accountId,true);
+      for (const table of ["agent_grants", "reply_drafts", "chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "talk_identity_aliases", "recent_stickers", "recent_emoji"] as const) {
         this.db.query(`DELETE FROM ${table} WHERE account_id = ?`).run(accountId);
       }
       this.db.query("DELETE FROM accounts WHERE account_id = ?").run(accountId);

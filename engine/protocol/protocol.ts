@@ -40,6 +40,7 @@ export type EngineEventType =
   | "sync.ready"
   | "sync.error"
   | "sync.room_error"
+  | "event.drafts.updated"
   | "event.message"
   | "event.message.updated"
   | "event.message.reaction"
@@ -63,6 +64,7 @@ export const RPC_METHODS = [
   "album.photos",
   "album.photo.preview",
   "call.history",
+  "drafts.rooms", "preview.get", "access.set", "drafts.create", "drafts.update", "drafts.discard",
   "message.list",
   "message.history",
   "message.search",
