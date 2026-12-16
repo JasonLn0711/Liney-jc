@@ -1,0 +1,9 @@
+{
+  "name": "@liney-jc/sdk",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "exports": { "types": "./sdk.d.mts", "default": "./sdk.mjs" },
+  "bin": { "liney": "./liney.mjs" },
+  "engines": { "node": ">=22" }
+}

@@ -1,0 +1,16 @@
+[Unit]
+Description=Liney JC preview before graphical login
+After=basic.target
+
+[Service]
+Type=simple
+UMask=0077
+LimitCORE=0
+ExecCondition=/bin/sh -c '! systemctl --user is-active --quiet graphical-session.target graphical-session-pre.target'
+ExecStart=%h/.local/bin/liney-jc-preview --jc-headless --ozone-platform=headless --disable-gpu
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=12
+
+[Install]
+WantedBy=default.target
