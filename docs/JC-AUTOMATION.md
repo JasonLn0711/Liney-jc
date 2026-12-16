@@ -168,3 +168,15 @@ For a later approved installation, the preview installer accepts `--autostart --
 - 目前證據涵蓋隔離環境的已讀請求與未讀數。真實回條須先指定測試聊天室，再從發送端核對。登入前交接仍待冷開機確認。
 
 [12/15 架構問答](https://github.com/JasonLn0711/brainstorming-lab/blob/main/archive/2026-12-15-liney/source.md) · [專案狀態與下一步](https://github.com/JasonLn0711/planning-everything-track/blob/main/data/projects/2026-12-liney-jc.md)
+
+## JC build records
+
+[Component review](JC-PHASE-3-supply-chain.md) · [Phase 2 results](JC-PHASE-2.md) · [Phase 1 isolation](JC-PHASE-1.md)
+
+The [release ledger](../electron/jc-releases.json) dates v1.0.0 through v1.4.0 to December 15, 2026 and v1.5.0 through v1.7.0 to December 16. The first four entries were reconstructed from the phase records and English UI fix. These are local builds based on upstream Liney 1.3.25 (`fda5aa5`). The version labels do not imply Git tags or separate historical source snapshots.
+
+### Maintaining the version table
+
+Run `npm run jc:version` to verify the ledger and package files. For a new build, run `npm run jc:version -- minor "Add message search filters"` once with the actual change and release level. Use `patch` for fixes, `minor` for compatible features and `major` for breaking changes. Add the newest row to the [README](../README.md#jc-versions), link the evidence and update the daily and fallback labels when deployments change. The command updates the ledger and package files only.
+
+Run `npm run electron:web` and `sh scripts/jc-chat-bench.sh . --actions` to check the interactions in a disposable Electron window with simulated chats.

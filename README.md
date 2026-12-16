@@ -1,41 +1,36 @@
-# Liney JC development fork
+# Liney JC
 
-JasonLn0711 maintains this private development build based on [Cytech Team's Liney](https://github.com/Cytech-Team/Liney).
-The original [TLL-1.1 license](LICENSE) and contributor notices apply.
-Liney JC is a private Ubuntu preview. The title bar and Settings → About show the JC version and its package build. Read the [Phase 3 migration and recovery guide](docs/JC-PHASE-3.md) before opening an existing profile. The upgraded archive needs its original system keyring. The [component review](docs/JC-PHASE-3-supply-chain.md) covers the remaining LINEJS and native helper checks.
-The [Phase 2 results](docs/JC-PHASE-2.md) and [Phase 1 isolation guide](docs/JC-PHASE-1.md) document earlier builds.
-The badges, website and release links below refer to upstream Liney. JC builds use manual updates.
+Liney JC is JasonLn0711’s Ubuntu edition of [Cytech Team’s Liney](https://github.com/Cytech-Team/Liney). The [TLL-1.1 license](LICENSE) and original contributor notices apply.
 
 ## JC versions
 
-**Daily preview · v1.7.0** runs on this Ubuntu installation and at startup. **Stable fallback · v1.4.0** remains installed. Both use the same encrypted Preview profile. Quit the running version before switching. The fallback does not capture new local history.
+**Daily preview** v1.7.0  ·  **Stable** v1.4.0
 
-| Version | Build | What changed | What you can do |
-| --- | --- | --- | --- |
-| **v1.7.0** | `1.3.25-jc.9` | [Media previews](docs/JC-AUTOMATION.md#preview-media) show LINE emoji, stickers, photos and video. A gray eye opens the preview. | Enlarge photos or play videos on demand. Labels follow English, Traditional Chinese or Thai. Messages keep their original wording. |
-| v1.6.0 | `1.3.25-jc.8` | [Local history](docs/JC-AUTOMATION.md#local-history) can retain incoming messages and available attachments. | Open a saved original beside a recall notice or search earlier versions. Agents cannot access this archive. |
-| v1.5.0 | `1.3.25-jc.7` | [Unread preview and local automation](docs/JC-AUTOMATION.md#agent-preview) added room permissions, CLI, SDK, MCP and background startup. | Read and copy cached messages, mark them read explicitly and review agent drafts before sending. |
-| **v1.4.0** | `1.3.25-jc.6` | Added Unsend, color-coded Reply and Forward, 24-hour times and [chat export](#jc-message-actions). | Confirm an unsend, delete only your copy under More, or download a text transcript. |
-| v1.3.0 | `1.3.25-jc.5` | Moved [message actions](#jc-message-actions) to hover and displayed reactions as emoji. | Choose Reply and start typing immediately. |
-| v1.2.1 | `1.3.25-jc.4` | Fixed untranslated labels and errors in the [English interface](src/lib/i18n.tsx). | Read affected prompts and error messages in English. |
-| v1.2.0 | `1.3.25-jc.3` | [Encrypted chat storage](docs/JC-PHASE-3.md) extended protection to the database and cached media. | Reopen saved history with the original keyring. Keep it available when migrating. |
-| v1.1.0 | `1.3.25-jc.2` | [Session protection](docs/JC-PHASE-2.md) added GNOME Keyring and desktop privacy controls. | Sign out separately from deleting local data. |
-| v1.0.0 | `1.3.25-jc.1` | [Application isolation](docs/JC-PHASE-1.md) introduced a separate launcher, identity and profile. | Run JC alongside upstream Liney with separate settings and data. |
+Find your version in **Settings → About**.
 
-The [release ledger](electron/jc-releases.json) dates v1.0.0 through v1.4.0 to December 15, 2026 and v1.5.0 through v1.7.0 to December 16. The first four entries were reconstructed from the phase records and English UI fix. These are local builds based on upstream Liney 1.3.25 (`fda5aa5`). The version labels do not imply Git tags or separate historical source snapshots.
-
-### Maintaining the version table
-
-Run `npm run jc:version` to verify the ledger and package files. For a new build, run `npm run jc:version -- minor "Add message search filters"` once with the actual change and release level. Use `patch` for fixes, `minor` for compatible features and `major` for breaking changes. Add the newest row above, link the evidence and update the daily and fallback labels when deployments change. The command updates the ledger and package files only.
+| Version | Feature | What changed for you |
+| --- | --- | --- |
+| **v1.7.0** | [Media previews](docs/JC-AUTOMATION.md#preview-media) | Select the gray eye to see emoji and stickers, enlarge photos or play videos. Preview labels follow your language. |
+| v1.6.0 | [Local history](docs/JC-AUTOMATION.md#local-history) | Turn on local history to find saved messages and attachments, even after a sender recalls them. |
+| v1.5.0 | [Unread preview and drafts](docs/JC-AUTOMATION.md#agent-preview) | Preview and copy messages before marking them read. Choose which chats an agent can read and review its drafts before sending. |
+| **v1.4.0** | [Message controls and export](#jc-message-actions) | Unsend a message, distinguish Reply from Forward by color, read 24-hour timestamps and save a chat as text. |
+| v1.3.0 | [Quicker replies](#jc-message-actions) | Hover to see actions and emoji reactions. Select Reply to start typing immediately. |
+| v1.2.1 | English interface | Previously untranslated labels and error messages now appear in English. |
+| v1.2.0 | [Encrypted history](docs/JC-PHASE-3.md) | Your saved chats and cached media are encrypted on this device. |
+| v1.1.0 | [Account privacy](docs/JC-PHASE-2.md) | The system keyring protects your session. You can sign out and keep your local data. |
+| v1.0.0 | [Separate app and profile](docs/JC-PHASE-1.md) | Launch JC alongside Liney with its own settings and chat history. |
 
 ### JC message actions
 
-Hover over a message for reactions, blue Reply, and green Forward when available. Your sent messages also show a red Unsend button with confirmation. Delete for me remains a text option in the More menu. Message times use the local 24-hour clock (HH:mm). Reply focuses the composer. The reaction picker and counts use emoji.
+Hover over a message for blue **Reply** and green **Forward**. On your own messages, choose red **Unsend** and confirm to recall the message. Choose **More → Delete for me** to remove only your copy.
 
-Use **Download chat history** in the conversation header to save an unencrypted UTF-8 text file. The export follows the history available to the current session, oldest first. LINE may no longer provide earlier messages. Attachments are represented by labels and filenames. The desktop file limit is 50 MB. Choose a private destination.
+Choose **Download chat history** in the conversation header to save available messages in chronological order. The plain text file lists attachments by type or filename. Save it in a private location.
 
-Run `npm run electron:web` and `sh scripts/jc-chat-bench.sh . --actions` to check the interactions in a disposable Electron window with simulated chats.
+[Preview and agent guide](docs/JC-AUTOMATION.md) · [Migration and recovery](docs/JC-PHASE-3.md) · [Version history](electron/jc-releases.json)
 
+## Upstream Liney
+
+The following badges, website and releases belong to the upstream project. JC updates are installed manually.
 
 <div align="center">
 
