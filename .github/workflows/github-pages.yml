@@ -1,12 +1,6 @@
-name: GitHub Pages
+name: Liney JC · Legacy site (manual)
 
 on:
-  push:
-    branches:
-      - master
-    paths:
-      - "website/**"
-      - ".github/workflows/github-pages.yml"
   workflow_dispatch:
 
 permissions:

@@ -1,9 +1,9 @@
-name: Electron React Linux Preview
+name: Liney JC · Linux preview
 
 on:
   push:
     branches:
-      - feat/electron-react-runtime
+      - main
     paths:
       - "electron/**"
       - "engine/**"
@@ -124,7 +124,7 @@ jobs:
         run: sha256sum release-electron/*.AppImage > release-electron/SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: liney-electron-linux-preview
+          name: liney-jc-linux-preview
           path: |
             release-electron/*.AppImage
             release-electron/SHA256SUMS

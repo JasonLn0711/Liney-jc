@@ -1,7 +1,5 @@
-name: Self-hosted Star History
+name: Liney JC · Star history (manual)
 on:
-  schedule:
-    - cron: '23 5 * * *'
   workflow_dispatch:
 permissions:
   contents: write

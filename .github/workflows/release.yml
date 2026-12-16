@@ -1,4 +1,4 @@
-name: Electron Linux Release
+name: Liney JC · Linux release
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ on:
         default: preview
   push:
     tags:
-      - 'v*'
+      - 'v*-jc.*'
   workflow_call:
     inputs:
       channel:
@@ -57,12 +57,12 @@ jobs:
           channel=preview
           if [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             channel=stable
-          elif [[ "$ref" == refs/tags/v* ]]; then
+          elif [[ "$ref" == refs/tags/v*-jc.* ]]; then
             channel=preview
           elif [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$EVENT_NAME" = "workflow_call" ]; then
             channel="${INPUT_CHANNEL:-preview}"
           fi
-          if [[ "$ref" == refs/tags/v* ]]; then
+          if [[ "$ref" == refs/tags/v*-jc.* ]]; then
             tag="${ref#refs/tags/}"
           fi
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
@@ -129,7 +129,7 @@ jobs:
       - name: Upload desktop package artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: liney-electron-packages-${{ github.sha }}
+          name: liney-jc-packages-${{ github.sha }}
           path: |
             release-electron/*.AppImage
             release-electron/*.deb
@@ -153,7 +153,7 @@ jobs:
       - name: Download desktop packages
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: liney-electron-packages-${{ github.sha }}
+          name: liney-jc-packages-${{ github.sha }}
           path: release-electron
       - name: Install Flatpak build tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends flatpak flatpak-builder file elfutils xvfb
@@ -217,7 +217,7 @@ jobs:
       - name: Upload Flatpak artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: liney-electron-flatpak-${{ github.sha }}
+          name: liney-jc-flatpak-${{ github.sha }}
           path: release-electron/*.flatpak
           if-no-files-found: error
           retention-days: 14
@@ -234,12 +234,12 @@ jobs:
       - name: Download desktop packages
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: liney-electron-packages-${{ github.sha }}
+          name: liney-jc-packages-${{ github.sha }}
           path: release-electron
       - name: Download Flatpak bundle
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: liney-electron-flatpak-${{ github.sha }}
+          name: liney-jc-flatpak-${{ github.sha }}
           path: release-electron
       - name: Collect release assets
         shell: bash
@@ -256,6 +256,7 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ needs.verify.outputs.tag }}
+          repository: ${{ github.repository }}
           generate_release_notes: true
           prerelease: ${{ needs.verify.outputs.channel != 'stable' }}
           files: release-assets/*

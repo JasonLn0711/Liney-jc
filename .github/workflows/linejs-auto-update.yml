@@ -1,4 +1,4 @@
-name: LINEJS auto update
+name: Liney JC · LINEJS review
 
 on:
   pull_request:
@@ -9,8 +9,6 @@ on:
       - 'scripts/*linejs*'
       - '.github/workflows/linejs-auto-update.yml'
   workflow_dispatch:
-  schedule:
-    - cron: '17 */6 * * *'
 
 permissions:
   contents: read
@@ -90,7 +88,7 @@ jobs:
           git checkout -B "$branch"
           git add package.json bun.lock engine/linejs/adapter.ts
           git commit -m "deps(linejs): update to v${VERSION}"
-          git push --force-with-lease origin "HEAD:${branch}"
+          git push origin "HEAD:${branch}"
 
           # A green build never proves live LINE interoperability. Attach the upstream
           # release notes and a human feature-review checklist to the update PR.
