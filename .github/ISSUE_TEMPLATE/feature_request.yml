@@ -1,5 +1,5 @@
 name: Feature Request
-description: Suggest an idea or improvement for Liney.
+description: Suggest an idea or improvement for Liney JC.
 title: "[Feature]: "
 labels:
   - enhancement
@@ -11,7 +11,7 @@ body:
 
         Please check whether this feature has already been suggested.
 
-        **Language preference:** If you are Thai or comfortable writing in Thai, please submit your issue in **Thai (ภาษาไทย)**. If you are not a Thai speaker, please write in **English**. This helps us understand and respond to your report more accurately. Thank you for contributing to Liney!
+        English, Traditional Chinese and Thai are welcome. Use a sample conversation and remove names, messages, QR codes and tokens from screenshots or logs.
 
   - type: textarea
     id: problem
