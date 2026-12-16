@@ -1,11 +1,11 @@
 [Desktop Entry]
-Name=Liney — LINE, made for Linux.
+Name=Liney JC
 Comment=A LINE client built for the Linux desktop
 GenericName=UNOFFICIAL LINE desktop client for Linux
 Exec=liney-electron-preview %U
 Terminal=false
 Type=Application
-Icon=com.cyoriasmp.liney
-StartupWMClass=dev.cytechteam.liney.electron-preview
+Icon=io.github.jasonln0711.LineyJC
+StartupWMClass=io.github.jasonln0711.LineyJC.Preview
 Categories=Network;InstantMessaging;Chat;
 Keywords=line;chat;messenger;ไลน์;แชท;

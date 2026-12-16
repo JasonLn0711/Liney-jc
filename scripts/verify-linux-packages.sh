@@ -3,19 +3,20 @@ set -euo pipefail
 
 OUTPUT_DIR="$(realpath "${1:-release-electron}")"
 VERSION="$(node -p 'require("./package.json").version')"
+PACKAGE_VERSION="${VERSION//-/\~}"
 CHANNEL="${LINEY_RELEASE_CHANNEL:-preview}"
 if [[ "$CHANNEL" == "stable" ]]; then
-  ARTIFACT_PREFIX="Liney"
-  DESKTOP_ID="dev.cytechteam.liney"
-  PACKAGE_NAME="liney"
-  INSTALL_DIR="Liney"
-  EXECUTABLE="liney"
+  ARTIFACT_PREFIX="LineyJC"
+  DESKTOP_ID="io.github.jasonln0711.LineyJC"
+  PACKAGE_NAME="liney-jc"
+  INSTALL_DIR="LineyJC"
+  EXECUTABLE="liney-jc"
 else
-  ARTIFACT_PREFIX="Liney-Electron-Preview"
-  DESKTOP_ID="dev.cytechteam.liney.electron-preview"
-  PACKAGE_NAME="liney-preview"
-  INSTALL_DIR="LineyPreview"
-  EXECUTABLE="liney-preview"
+  ARTIFACT_PREFIX="LineyJC-Electron-Preview"
+  DESKTOP_ID="io.github.jasonln0711.LineyJC.Preview"
+  PACKAGE_NAME="liney-jc-preview"
+  INSTALL_DIR="LineyJCPreview"
+  EXECUTABLE="liney-jc-preview"
 fi
 APP_ROOT="/opt/${INSTALL_DIR}"
 DESKTOP_EXEC="Exec=${APP_ROOT}/${EXECUTABLE} %U"
@@ -38,28 +39,20 @@ done
 PACKAGE_ROOT="$(mktemp -d)"
 trap 'rm -rf "$PACKAGE_ROOT"' EXIT
 
-# Update feed metadata for AppImage auto-update (GitHub Releases).
-# electron-builder writes latest-linux.yml alongside the AppImage when
-# build.publish points at Cytech-Team/Liney. The updater verifies SHA-512
-# and signature from this file before downloading.
-YML="$OUTPUT_DIR/latest-linux.yml"
-test -s "$YML"
-grep -Fq "version: $VERSION" "$YML"
-grep -Fq "sha512" "$YML"
-
 # Validate package metadata without relying on a host RPM database.
 [[ "$(dpkg-deb --field "$DEB" Package)" == "$PACKAGE_NAME" ]]
-[[ "$(dpkg-deb --field "$DEB" Version)" == "$VERSION" ]]
+[[ "$(dpkg-deb --field "$DEB" Version)" == "$PACKAGE_VERSION" ]]
 [[ "$(dpkg-deb --field "$DEB" Architecture)" == "amd64" ]]
 mkdir -p "$PACKAGE_ROOT/rpmdb"
 rpm --dbpath "$PACKAGE_ROOT/rpmdb" --initdb
 RPM_ID="$(rpm --dbpath "$PACKAGE_ROOT/rpmdb" -qp --queryformat '%{VERSION} %{ARCH}' "$RPM")"
-[[ "$RPM_ID" == "${VERSION} x86_64" ]]
+[[ "$RPM_ID" == "${PACKAGE_VERSION} x86_64" ]]
 rpm --dbpath "$PACKAGE_ROOT/rpmdb" -qpl "$RPM" > "$PACKAGE_ROOT/rpm-files.txt"
 grep -Fqx "${APP_ROOT}/${EXECUTABLE}" "$PACKAGE_ROOT/rpm-files.txt"
 dpkg-deb --extract "$DEB" "$PACKAGE_ROOT/deb"
 DEB_APP="$PACKAGE_ROOT/deb${APP_ROOT}/${EXECUTABLE}"
 test -x "$DEB_APP"
+test -z "$(find "$PACKAGE_ROOT/deb${APP_ROOT}" -type f -perm /022 -print -quit)"
 test -s "$PACKAGE_ROOT/deb${APP_ROOT}/resources/app.asar"
 test -x "$PACKAGE_ROOT/deb${APP_ROOT}/resources/app.asar.unpacked/electron/native/liney-media"
 DESKTOP_FILE="$PACKAGE_ROOT/deb/usr/share/applications/${DESKTOP_ID}.desktop"
@@ -74,13 +67,11 @@ test -s "$PACKAGE_ROOT/rpm${APP_ROOT}/resources/app.asar"
 
 for payload in deb rpm; do
   NATIVE="$PACKAGE_ROOT/$payload${APP_ROOT}/resources/app.asar.unpacked/electron/native"
-  for helper in liney-media liney-audio liney-screen liney-screen-wayland liney-screen-x11; do
+  for helper in jc-wallet liney-media liney-audio liney-screen liney-screen-wayland liney-screen-x11; do
     test -x "$NATIVE/$helper"
     ldd "$NATIVE/$helper" > "$PACKAGE_ROOT/${payload}-${helper}.ldd" 2>&1
     ! grep -q 'not found' "$PACKAGE_ROOT/${payload}-${helper}.ldd"
   done
-  "$NATIVE/liney-media" --liney-keyring-probe > "$PACKAGE_ROOT/${payload}-keyring.json"
-  grep -q '"available":' "$PACKAGE_ROOT/${payload}-keyring.json"
 done
 
 run_smoke() {
@@ -92,11 +83,11 @@ run_smoke() {
 
   echo "=== Smoke test: ${label} ==="
   set +e
-  LINEY_DATA_DIR="$data_dir" \
+  LINEY_JC_TEST_ROOT="$data_dir" \
     LINEY_DISABLE_AUTO_RESTORE=1 \
     LINEY_ELECTRON_SMOKE=1 \
     timeout -k 2s 60s xvfb-run -a --server-args='-screen 0 1280x800x24' \
-      env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET "$@" --no-sandbox --ozone-platform=x11 >"$logfile" 2>&1
+      env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET "$@" --ozone-platform=x11 >"$logfile" 2>&1
   local status=$?
   set -e
   cat "$logfile"
@@ -106,6 +97,7 @@ run_smoke() {
   fi
 
   for marker in \
+    '"sandboxed":true' \
     '"authDialog":true' \
     '"logoLoaded":true' \
     '"menuHidden":true' \
@@ -114,7 +106,7 @@ run_smoke() {
     '"copy":true' \
     '"cut":true' \
     '"paste":true' \
-    '"nativeHelpers":5' \
+    '"nativeHelpers":6' \
     '"cspViolations":0' \
     '"enginePong":true'; do
     grep -Fq "$marker" "$logfile" || {
@@ -130,7 +122,13 @@ mkdir -p "$PACKAGE_ROOT/appimage"
   cd "$PACKAGE_ROOT/appimage"
   "$APPIMAGE" --appimage-extract >/dev/null
 )
-run_smoke appimage "$PACKAGE_ROOT/appimage/squashfs-root/${EXECUTABLE}"
+launcher="$PACKAGE_ROOT/appimage/squashfs-root/AppRun"
+test -x "$launcher"
+if grep -Eq -- '--(no-sandbox|disable-setuid-sandbox|disable-gpu-sandbox)' "$launcher"; then
+  echo "AppImage launcher attempts to disable Chromium isolation" >&2
+  exit 1
+fi
+run_smoke appimage "$launcher"
 
 # Exercise the executable and resources from the actual DEB archive without
 # installing anything into the CI runner.

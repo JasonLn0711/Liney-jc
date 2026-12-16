@@ -1,25 +1,27 @@
 {
-  "name": "liney",
+  "name": "liney-jc",
   "private": true,
-  "version": "1.3.25",
+  "version": "1.3.25-jc.9",
   "license": "LicenseRef-TLL-1.1",
   "type": "module",
   "scripts": {
+    "jc:version": "node scripts/jc-version.mjs",
     "doctor": "sh scripts/check-linux-deps.sh",
     "dev": "npm run electron:dev",
     "dev:web": "vite",
     "build": "npm run electron:build",
-    "build:deb": "npm run electron:engine && npm run electron:web && npm run electron:helpers && electron-builder --linux deb --publish never",
+    "build:deb": "node scripts/electron-build.mjs preview deb",
     "build:appimage": "npm run electron:build:appimage",
     "engine:build": "npm run electron:engine",
     "web:dev": "vite",
     "web:build": "tsc -b && vite build",
     "web:preview": "vite preview",
     "lint": "oxlint",
+    "pretest": "npm run electron:helpers",
     "test": "bun test",
     "test:unit": "bun test engine/*.test.ts",
     "verify:release": "npm run doctor && bun website/build.mjs && npm test && npm run lint && npm run electron:engine && npm run electron:web && git diff --check",
-    "build:rpm": "npm run electron:engine && npm run electron:web && npm run electron:helpers && electron-builder --linux rpm --publish never",
+    "build:rpm": "node scripts/electron-build.mjs preview rpm",
     "release:local": "sh scripts/package-release.sh",
     "electron:engine": "bun build engine/main.ts --target=node --packages=external --outfile electron/dist/engine.mjs",
     "electron:web": "LINEY_DESKTOP_TARGET=electron npm run web:build",
@@ -27,10 +29,19 @@
     "electron:build": "node scripts/electron-build.mjs preview",
     "electron:build:preview": "node scripts/electron-build.mjs preview",
     "electron:build:stable": "node scripts/electron-build.mjs stable",
-    "electron:build:appimage": "npm run electron:engine && npm run electron:web && npm run electron:helpers && electron-builder --linux AppImage --publish never",
-    "electron:smoke": "LINEY_DISABLE_AUTO_RESTORE=1 LINEY_ELECTRON_SMOKE=1 electron .",
-    "electron:helpers": "node scripts/electron-stage-helpers.mjs",
-    "build:flatpak": "sh scripts/build-flatpak.sh"
+    "electron:build:appimage": "node scripts/electron-build.mjs preview AppImage",
+    "electron:smoke": "sh scripts/jc-smoke.sh",
+    "electron:helpers": "node scripts/electron-stage-helpers.mjs && sh scripts/jc-sqlite.sh",
+    "build:flatpak": "sh scripts/build-flatpak.sh",
+    "security:storage": "bun test engine/secure-storage.test.ts engine/rpc-contract.test.ts engine/database.test.ts && sh scripts/jc-wallet-smoke.sh",
+    "security:sandbox": "bun test electron/sandbox.test.ts electron/navigation.test.ts && npm run electron:smoke",
+    "security:privacy": "bun test electron/privacy.test.ts engine/media-cache.test.ts engine/video-cache.test.ts && python3 scripts/jc-profile-smoke.py",
+    "security:audit": "bun audit --prod && bun audit && npm audit",
+    "security:phase3": "node scripts/jc-integrity.mjs && JC_TEST_ENCRYPTED=1 bun test engine/database.test.ts && bun test engine/protected-profile.test.ts electron/permissions.test.ts electron/media-protocol.test.ts && python3 scripts/jc-acceptance.py",
+    "security:sbom": "bun scripts/jc-sbom.mjs",
+    "security:verify": "npm run verify:release && npm run security:storage && npm run security:privacy && npm run security:sandbox && npm run security:phase3 && npm run security:audit",
+    "bench:storage": "bun scripts/jc-storage-bench.ts",
+    "bench:desktop": "python3 scripts/jc-bench.py && sh scripts/jc-chat-bench.sh ."
   },
   "dependencies": {
     "@evex/linejs": "npm:@jsr/evex__linejs@3.6.14",
@@ -38,13 +49,12 @@
     "argparse": "^2.0.1",
     "builder-util-runtime": "9.7.0",
     "debug": "^4.4.3",
-    "electron-updater": "6.8.11",
     "fs-extra": "^10.1.0",
     "graceful-fs": "^4.2.11",
     "js-yaml": "^4.3.2",
     "jsonfile": "^6.2.1",
     "lazy-val": "^1.0.5",
-    "lucide-react": "^1.41.0",
+    "lucide-react": "1.41.0",
     "motion": "^13.2.0",
     "ms": "^2.1.3",
     "qrcode.react": "^4.2.0",
@@ -57,8 +67,6 @@
     "zustand": "^5.0.15",
     "lodash.escaperegexp": "^4.1.2",
     "lodash.isequal": "^4.5.0",
-    "@jsr/evex__linejs-types": "^3.5.0",
-    "@jsr/evex__loose-types": "^1.0.1",
     "@noble/ciphers": "^2.2",
     "@types/node-int64": "^0.4.32",
     "@types/thrift": "^0.10.17",
@@ -67,14 +75,10 @@
     "node-bignumber": "^1.2.2",
     "node-int64": "^0.4.0",
     "opusscript": "^0.1.1",
-    "thrift": "^0.20.0",
     "tweetnacl": "^1.0.3",
     "undici": "^7",
-    "async-limiter": "~1.0.0",
     "browser-or-node": "^1.3.0",
-    "isomorphic-ws": "^4.0.1",
-    "q": "^1.5.0",
-    "ws": "^5.2.3"
+    "q": "^1.5.0"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",
@@ -82,23 +86,25 @@
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.1.0",
     "bun": "^1.4.4",
-    "electron": "^45.1.0",
-    "electron-builder": "^26.18.0",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
     "oxlint": "^1.79.0",
     "typescript": "~6.0.2",
     "vite": "^8.2.2"
   },
   "description": "Independent unofficial LINE desktop client for Linux",
   "author": "Cytech Team Development",
-  "repository": "https://github.com/Cytech-Team/Liney",
+  "repository": "https://github.com/JasonLn0711/Liney-jc",
   "patchedDependencies": {
-    "lucide-react@1.41.0": "patches/lucide-react@1.41.0.patch"
+    "lucide-react@1.41.0": "patches/lucide-react@1.41.0.patch",
+    "app-builder-lib@26.18.0": "patches/app-builder-lib@26.18.0.patch"
   },
   "main": "electron/main.mjs",
   "build": {
-    "appId": "dev.cytechteam.liney.electron-preview",
-    "productName": "Liney",
+    "appId": "io.github.jasonln0711.LineyJC.Preview",
+    "productName": "LineyJC",
     "asar": true,
+    "afterPack": "scripts/secure-linux-pack.cjs",
     "extraMetadata": {
       "lineyChannel": "preview"
     },
@@ -122,40 +128,63 @@
         "rpm"
       ],
       "syncDesktopName": true,
-      "maintainer": "Cytech Team Development",
+      "maintainer": "JasonLn0711",
       "desktop": {
         "entry": {
-          "Name": "Liney — LINE, made for Linux.",
-          "Name[th]": "Liney — LINE, made for Linux.",
+          "Name": "Liney JC",
+          "Name[th]": "Liney JC",
           "GenericName": "UNOFFICIAL LINE desktop client for Linux",
           "GenericName[th]": "โปรแกรมแชท LINE บนเดสก์ท็อป Linux (ไม่เป็นทางการ)",
           "Comment": "A LINE client built for the Linux desktop",
           "Comment[th]": "ไคลเอนต์ LINE ที่สร้างมาเพื่อเดสก์ท็อป Linux",
           "Keywords": "line;chat;messenger;ไลน์;แชท;",
           "StartupNotify": "true",
-          "StartupWMClass": "dev.cytechteam.liney.electron-preview"
+          "StartupWMClass": "io.github.jasonln0711.LineyJC.Preview"
         }
-      }
+      },
+      "executableName": "liney-jc"
     },
     "appImage": {
-      "artifactName": "Liney-Electron-Preview-${version}-${arch}.AppImage"
+      "artifactName": "LineyJC-Electron-Preview-${version}-${arch}.AppImage"
     },
     "deb": {
-      "artifactName": "Liney-Electron-Preview-${version}-${arch}.deb"
+      "artifactName": "LineyJC-Electron-Preview-${version}-${arch}.deb"
     },
     "rpm": {
-      "artifactName": "Liney-Electron-Preview-${version}-${arch}.rpm"
+      "artifactName": "LineyJC-Electron-Preview-${version}-${arch}.rpm"
     },
-    "publish": {
-      "provider": "github",
-      "owner": "Cytech-Team",
-      "repo": "Liney"
-    },
+    "publish": null,
+    "extraResources": [
+      {
+        "from": "automation",
+        "to": "automation",
+        "filter": [
+          "sdk.mjs",
+          "sdk.d.mts",
+          "liney.mjs",
+          "package.json"
+        ]
+      },
+      {
+        "from": "packaging/systemd",
+        "to": "systemd",
+        "filter": [
+          "*.service"
+        ]
+      }
+    ],
     "asarUnpack": [
       "electron/dist/engine.mjs",
       "electron/native/**",
       "node_modules/**"
     ]
   },
-  "desktopName": "dev.cytechteam.liney.electron-preview"
+  "desktopName": "io.github.jasonln0711.LineyJC.Preview",
+  "overrides": {
+    "tar": "8.1.8",
+    "cross-spawn": "7.1.2",
+    "glob": "15.0.5",
+    "minimatch": "11.0.13",
+    "ws": "8.23.2"
+  }
 }

@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
+echo "Legacy Liney deployment is disabled for JC. Use npm run dev." >&2
+exit 1
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 HOME_DIR=${HOME:-/home/namkrub}

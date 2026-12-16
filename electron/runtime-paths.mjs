@@ -3,9 +3,9 @@ import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 const CHANNEL_DIRS = {
-  stable: "liney",
-  preview: "liney-electron-preview",
-  dev: "liney-electron-dev",
+  stable: "liney-jc",
+  preview: "liney-jc-preview",
+  dev: "liney-jc-dev",
 };
 
 /**
@@ -34,32 +34,15 @@ export function channelFromManifest(manifest) {
   return manifest && manifest.lineyChannel === "stable" ? "stable" : "preview";
 }
 
-/**
- * Resolve the runtime channel and data locations.
- *
- * Preview keeps the legacy directory and keyring names so existing preview
- * installs keep their session. Dev and stable are isolated so two Liney
- * processes can never rotate the same refresh token at the same time.
- */
+// JC accepts a parent for disposable profiles. Never inherit upstream profile overrides.
 export function resolveRuntimePaths({ isPackaged, env = {}, home, xdgDataHome, buildChannel }) {
-  const explicitDataDir = String(env.LINEY_DATA_DIR || "").trim();
-  // A packaged manifest decides the channel. The environment flag is only a
-  // fallback for builds that predate the embedded marker; otherwise a preview
-  // AppImage launched with the flag would take the stable dir and lock.
-  const stable = !isPackaged
-    ? false
-    : buildChannel === undefined
-      ? env.LINEY_ELECTRON_STABLE === "1"
-      : buildChannel === "stable";
-  const channel = !isPackaged ? "dev" : stable ? "stable" : "preview";
-  const dataRoot = xdgDataHome || join(home, ".local/share");
-  const stateDir = explicitDataDir || join(dataRoot, CHANNEL_DIRS[channel]);
-  const credentialNamespace = explicitDataDir
-    ? customNamespace(explicitDataDir)
-    : channel === "preview"
-      ? ""
-      : channel;
-  const userDataDir = explicitDataDir || channel !== "stable" ? stateDir : null;
-
-  return { channel, stateDir, userDataDir, credentialNamespace };
+  const channel = isPackaged ? (buildChannel === "stable" ? "stable" : "preview") : "dev";
+  const name = CHANNEL_DIRS[channel];
+  const testRoot = env.LINEY_JC_TEST_ROOT?.trim();
+  const dataRoot = testRoot || xdgDataHome || join(home, ".local/share");
+  const configRoot = testRoot ? join(testRoot, "config") : env.XDG_CONFIG_HOME || join(home, ".config");
+  const stateDir = resolve(dataRoot, name);
+  const configDir = resolve(configRoot, name);
+  const credentialNamespace = testRoot ? name + "-" + customNamespace(stateDir) : name;
+  return { channel, stateDir, configDir, credentialNamespace };
 }

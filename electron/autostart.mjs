@@ -8,7 +8,7 @@ export function autostartEntry(target) {
   return [
     "[Desktop Entry]",
     "Type=Application",
-    "Name=Liney",
+    "Name=Liney JC",
     `Exec="${safe}"`,
     "X-GNOME-Autostart-enabled=true",
     "Terminal=false",

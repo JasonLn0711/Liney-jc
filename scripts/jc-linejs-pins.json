@@ -1,0 +1,12 @@
+{
+  "@evex/linejs": {
+    "version": "3.6.14",
+    "files": 498,
+    "sha256": "3bd4fd28f7c61ef06d768e41858c161abb29ba8c41ddfb057c72912aa41c9d1d"
+  },
+  "@evex-dev/linejs-types": {
+    "version": "3.6.14",
+    "files": 9,
+    "sha256": "dddeec7f4448654ba7addd67fe16d4ae3d383e484b533df61b2eb9f7b1648bb8"
+  }
+}

@@ -1,5 +1,4 @@
 #!/bin/sh
 set -eu
-# Flatpak already provides the outer application sandbox; Chromium's setuid
-# sandbox cannot be used inside it.
-exec "/app/opt/Liney/liney" --no-sandbox "$@"
+# The Electron BaseApp provides Zypak child-process isolation inside Flatpak.
+exec zypak-wrapper "/app/opt/LineyJC/liney-jc" "$@"

@@ -11,8 +11,9 @@ import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve, join } from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 const project = resolve(dirname(fileURLToPath(import.meta.url)),"..");
+const pins=JSON.parse(await readFile(join(project,"scripts/jc-helper-pins.json"),"utf8"));
 const helpers = ["liney-media","liney-audio","liney-screen","liney-screen-wayland","liney-screen-x11"];
 const platforms = {
   x64: {
@@ -55,6 +56,7 @@ for(const name of helpers){
 execFileSync("tar",["-xzf",cache,"-C",destination,"--strip-components=1",...helpers.map(n=>prefix+"/"+n)],{stdio:"inherit"});
 for(const name of helpers){
  const file=join(destination,name);
+ if(await sha256(file)!==pins[name])throw new Error("Native helper mismatch: "+name);
  const data=await readFile(file);
  if(data.length<100000 || data[0]!==0x7f || data.toString("ascii",1,4)!=="ELF")throw new Error("Invalid ELF helper: "+name);
  const machine=data.readUInt16LE(18);
@@ -63,3 +65,16 @@ for(const name of helpers){
  console.log(name, (await stat(file)).size+" bytes",createHash("sha256").update(data).digest("hex").slice(0,16));
 }
 console.log("Native helpers staged and SHA-256 verified");
+
+// The upstream media helper accepts only upstream wallet names. Build a
+// separate JC-only Secret Service client, with no upstream lookup path.
+const env = { ...process.env };
+if (spawnSync("pkg-config", ["--exists", "libsecret-1"]).status !== 0) {
+  env.PKG_CONFIG_PATH = join(project, ".cache", "electron-native", "noble-libsecret");
+}
+const flags = execFileSync("pkg-config", ["--cflags", "--libs", "libsecret-1"], {encoding:"utf8",env}).trim().split(/\s+/);
+const wallet = join(destination, "jc-wallet");
+execFileSync("cc", ["-O2", "-Wall", "-Werror", "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2",
+  "-fPIE", "-pie", "-Wl,-z,relro,-z,now", join(project,"native/jc-wallet.c"), "-o", wallet, ...flags], {stdio:"inherit"});
+await chmod(wallet, 0o755);
+console.log("jc-wallet built", await sha256(wallet));

@@ -3,8 +3,8 @@
 # An AppImage updated in place while its squashfs is mounted can SIGBUS.
 set -euo pipefail
 
-source_image="${LINEY_APPIMAGE_SOURCE:-$HOME/.local/bin/Liney.AppImage}"
-release_store="${LINEY_APPIMAGE_STORE:-$HOME/.local/lib/liney/appimage-versions}"
+source_image="${LINEY_JC_APPIMAGE_SOURCE:-$HOME/.local/bin/LineyJC.AppImage}"
+release_store="${LINEY_JC_APPIMAGE_STORE:-$HOME/.local/lib/liney-jc/appimage-versions}"
 [[ -s "$source_image" && -x "$source_image" ]] || { echo "Liney AppImage missing: $source_image" >&2; exit 1; }
 mkdir -p -- "$release_store"
 exec 9>"$release_store/.stage.lock"
