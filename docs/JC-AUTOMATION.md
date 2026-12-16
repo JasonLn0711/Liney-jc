@@ -173,10 +173,64 @@ For a later approved installation, the preview installer accepts `--autostart --
 
 [Component review](JC-PHASE-3-supply-chain.md) · [Phase 2 results](JC-PHASE-2.md) · [Phase 1 isolation](JC-PHASE-1.md)
 
-The [release ledger](../electron/jc-releases.json) dates v1.0.0 through v1.4.0 to December 15, 2026 and v1.5.0 through v1.7.0 to December 16. The first four entries were reconstructed from the phase records and English UI fix. These are local builds based on upstream Liney 1.3.25 (`fda5aa5`). The version labels do not imply Git tags or separate historical source snapshots.
+The [release ledger](../electron/jc-releases.json) dates v1.0.0 through v1.4.0 to December 15, 2026 and v1.5.0 through v1.8.0 to December 16. The first four entries were reconstructed from the phase records and English UI fix. These are local builds based on upstream Liney 1.3.25 (`fda5aa5`). The version labels do not imply Git tags or separate historical source snapshots.
 
 ### Maintaining the version table
 
 Run `npm run jc:version` to verify the ledger and package files. For a new build, run `npm run jc:version -- minor "Add message search filters"` once with the actual change and release level. Use `patch` for fixes, `minor` for compatible features and `major` for breaking changes. Add the newest row to the [README](../README.md#jc-versions), link the evidence and update the daily and fallback labels when deployments change. The command updates the ledger and package files only.
 
 Run `npm run electron:web` and `sh scripts/jc-chat-bench.sh . --actions` to check the interactions in a disposable Electron window with simulated chats.
+
+<a id="forward-navigation"></a>
+
+## v1.8.0 轉傳與鍵盤瀏覽
+
+### 需求原文
+
+> 我想要優化幾個部份：
+> 1. 在 forward message 的時候，點選需要 forward 的 friend 的同時，可以顯示 friend 的 頭像。
+> 2. 在 forward message 的時候，可以顯示最近最常互動的前五名 friend 對象，方便我們直接查找。
+> 3. 另外，雖然我們現在的 forward and reply 的 icon 顏色不同，但在人類的視覺上，看起來好像難以馬上區別這兩者，造成認知上的困難，請以專業的 UX, UI 專業來思考改進、優化的策略。
+> 4. 另外，我們在每個對話匡中，在 message someone 的打字的框框內，如果打字的框框內沒有任何字，我們想要可以在框框內使用鍵盤的方向鍵的「向上」、「向下」可以看到現在的 chats 的上面一位或下面一位 chat，增加易讀性以及使用方便性，請詳實紀錄下來。
+
+Jason 補充排名定義（2026/12/16）
+
+> 「最近最常互動」應該定義為近 3 天內，我傳過的有效訊息總數（分子）除以雙方有效訊息總數（分母）。
+
+### 轉傳給誰
+
+開啟「轉傳」時，搜尋框附近會顯示最多五位好友。點頭像或名字就能勾選。已選對象在搜尋框下方各自顯示頭像、名字和移除鍵 ×，換搜尋詞後仍可核對。頭像無法載入時沿用聊天室的替代圖示。再次點選同一人可取消，按下轉傳按鈕才會送出。
+
+| 排名步驟 | v1.8.0 的做法 |
+| --- | --- |
+| 選出好友 | 目前帳號的一對一好友，排除來源聊天室、隱藏中的聊天室和官方帳號。只收到對方訊息、自己沒傳過的人不列入捷徑。 |
+| 計算區間 | 從計算當下往前推 72 小時，包含起訖時間。只用本機已同步的訊息，缺少的歷史會影響名次。 |
+| 計算有效訊息 | 成功傳送的文字、貼圖、圖片等每則算一次。略過空白、解密失敗提示、系統通知、傳送失敗、已收回及已在本機刪除的訊息。 |
+| 排序 | 每位好友分開算「我傳的則數 ÷（我傳的則數 ＋ 對方傳的則數）」，由高至低。同分先看我傳的則數，再看最後互動時間，最後依聊天室 ID 固定順序。 |
+| 顯示 | 符合幾人就顯示幾人，最多五人。輸入搜尋詞時收起捷徑。排名無法取得時仍可搜尋和勾選。 |
+
+例如我傳給甲 1 則，甲沒有回覆，我的占比為 100%。我傳給乙 9 則，乙回覆 1 則，我的占比為 90%。甲會排在乙前面。這個排序讓使用者能迅速找到自己近期主動傳訊的對象。
+
+桌面端透過 `forward.frequent` 查詢本機資料庫。每則有效訊息的 `is_mine` 是 1 或 0，因此取平均值就是上述占比。查詢只回傳好友 ID，沒有另存排行榜或增加 Agent 權限。
+
+### 回覆、轉傳與鍵盤操作
+
+- **回覆**用左彎箭頭表示回到原對話，**轉傳**用三個相連節點表示分享給其他人。兩個動作各有文字，顏色只作輔助。窄視窗會將動作分行，保留可點選的空間。
+- **↑ / ↓** 在空白輸入框各按一次，依目前 Chats 清單的顯示順序往上或往下移一間。清單跟著捲動，輸入焦點留在打字框。到第一間或最後一間就停下，當前聊天室被篩掉時也停在原處。
+- **保護草稿**。即使只打了空格或換行，也保留原本的游標操作。輸入法組字、選字、引用回覆、貼圖選單及訊息選單優先處理。搭配修飾鍵或長按連發時不切換。
+- **未讀狀態**。方向鍵瀏覽不觸發捲到底部自動已讀。滑鼠點選及主動標為已讀沿用既有行為。
+
+### 2026/12/16 本機驗證
+
+此版沿用 LINEJS 3.6.14（見 [package.json](../package.json)）。[版本表](../README.md#jc-versions)列出各版操作差異。[專案索引](https://github.com/JasonLn0711/planning-everything-track/blob/main/data/projects/2026-12-liney-jc.md)連回 [12/16 日誌](https://github.com/JasonLn0711/planning-everything-track/blob/main/weeks/2026-W51/days/2026-12-16.md#liney-jc)與 [W51 驗收安排](https://github.com/JasonLn0711/planning-everything-track/blob/main/weeks/2026-W51/weekly-plan.md#liney-jc)。
+
+| 檢查 | 結果 |
+| --- | --- |
+| 資料庫與選取 | `node_modules/.bin/bun test` 共 528 項通過。測到 72 小時邊界、未來時間、占比與總量順序相反、同分、五人上限、不同帳號、收回與空白訊息。 |
+| 介面與操作 | `scripts/jc-preview-check.mjs` 以模擬聊天室驗證頭像、勾選、換搜尋詞、取消、兩位收件人 ID、篩選清單、首尾、焦點、草稿、組字及未發出已讀請求。Electron 訊息操作另以 1190 與 760 像素寬度檢查。範例畫面保存在本機 `release-electron/preview-1.8.0/`。 |
+| 建置與升降版 | TypeScript 通過，lint 有 18 個警告。Worker、封裝、Phase 3 安全檢查通過。隔離資料從穩定版升級、回退、再升級，三次都檢查 30 個欄位。 |
+| 本機啟動 | 桌面、登入自動啟動、登入前服務均指向 `1.3.25-jc.10`。重啟後確認執行檔路徑、單一資料庫持有程序、app.asar 及 Worker 內容。v1.4.0 的程式、app.asar 與安裝包通過原始校驗。 |
+
+安裝包 `LineyJC-Electron-Preview-1.3.25-jc.10-amd64.deb` 的 SHA-256 為 `c9533b893d15376cbbe99fe51adbb5e66147d19ff1a885f242ff08347f778319`。
+
+這次使用模擬收件人。真實轉傳、發送端已讀回條及冷開機後交接留待指定環境驗收。

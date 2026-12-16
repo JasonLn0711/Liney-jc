@@ -4,7 +4,7 @@
 
 An unofficial LINE desktop client for Ubuntu. Preview messages before marking them read, find saved originals after a recall, and review replies drafted by a local agent.
 
-**Daily preview** v1.7.0　·　**Stable** v1.4.0　·　[Version history](#jc-versions)　·　[Setup](#setup)
+**Daily preview** v1.8.0　·　**Stable** v1.4.0　·　[Version history](#jc-versions)　·　[Setup](#setup)
 
 ## Preview a conversation
 
@@ -23,7 +23,8 @@ Find your version in **Settings → About**.
 
 | Version | Feature | What changed for you |
 | --- | --- | --- |
-| **v1.7.0** | [Media previews](docs/JC-AUTOMATION.md#preview-media) | Select the gray eye to see emoji and stickers, enlarge photos or play videos. Preview labels follow your language. |
+| **v1.8.0** | [Forwarding and navigation](docs/JC-AUTOMATION.md#forward-navigation) | Check recipient photos, pick from up to five friends and browse chats with ↑ and ↓ in an empty message box. |
+| v1.7.0 | [Media previews](docs/JC-AUTOMATION.md#preview-media) | Select the gray eye to see emoji and stickers, enlarge photos or play videos. Preview labels follow your language. |
 | v1.6.0 | [Local history](docs/JC-AUTOMATION.md#local-history) | Turn on local history to find saved messages and attachments, even after a sender recalls them. |
 | v1.5.0 | [Unread preview and drafts](docs/JC-AUTOMATION.md#agent-preview) | Preview and copy messages before marking them read. Choose which chats an agent can read and review its drafts before sending. |
 | **v1.4.0** | [Message controls and export](#jc-message-actions) | Unsend a message, distinguish Reply from Forward by color, read 24-hour timestamps and save a chat as text. |
@@ -35,7 +36,11 @@ Find your version in **Settings → About**.
 
 ### JC message actions
 
-Hover over a message for blue **Reply** and green **Forward**. On your own messages, choose red **Unsend** and confirm to recall the message. Choose **More → Delete for me** to remove only your copy.
+Hover over a message. Choose **Reply** (curved arrow) to quote it in the same chat or **Forward** (three connected dots) to choose recipients. On your own messages, choose red **Unsend** and confirm to recall the message. Choose **More → Delete for me** to remove only your copy.
+
+When forwarding, the shortcuts rank friends by your share of messages exchanged over the past 72 hours. Selected names and photos stay visible as you search. Select × to remove someone before forwarding.
+
+With the message box empty, press **↑** or **↓** to browse the previous or next chat in the filtered list. Once you start typing, the arrows move the cursor.
 
 Choose **Download chat history** in the conversation header to save available messages in chronological order. The plain text file lists attachments by type or filename. Save it in a private location.
 
