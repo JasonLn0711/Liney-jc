@@ -163,7 +163,7 @@ For a later approved installation, the preview installer accepts `--autostart --
 
 2026-12-16，Ubuntu 桌面、登入啟動與登入前服務都指向 `1.3.25-jc.9`。桌面程序已啟動，資料庫只有一個持有程序。鑰匙圈鎖定時背景服務等待解鎖。v1.4.0 的執行檔、app.asar 與 DEB 校驗值維持不變。
 
-- 安裝包 `LineyJC-Electron-Preview-1.3.25-jc.9-amd64.deb` 的 SHA-256 為 `592f900c9d906ba0b633ffd91a627d38d0a98a3a1c91e1111777b7a2d3116513`。安裝後比對 app.asar 與 Worker，兩者均與建置輸出相同。套件和測試畫面只留在本機。
+- 安裝包 `LineyJC-Electron-Preview-1.3.25-jc.9-amd64.deb` 的 SHA-256 為 `592f900c9d906ba0b633ffd91a627d38d0a98a3a1c91e1111777b7a2d3116513`。安裝後比對 app.asar 與 Worker，兩者均與建置輸出相同。套件與完整測試畫面留在本機。[README 預覽圖](images/jc-unread-preview.png)使用合成對話。
 - 526 項測試通過，TypeScript 檢查通過，lint 保留 18 項警告。另通過[升級與回退](../scripts/jc-upgrade-check.py)、[封裝](../scripts/jc-preview-package-check.sh)、[預覽互動](../scripts/jc-preview-check.mjs)與[加密快取](../scripts/jc-stream-smoke.mjs)測試。Phase 2 和 Phase 3 的清單保留各階段的歷史校驗值。
 - 目前證據涵蓋隔離環境的已讀請求與未讀數。真實回條須先指定測試聊天室，再從發送端核對。登入前交接仍待冷開機確認。
 
