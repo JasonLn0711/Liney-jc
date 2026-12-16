@@ -171,6 +171,8 @@ For a later approved installation, the preview installer accepts `--autostart --
 
 ## JC build records
 
+[LINEJS 更新設計](LINEJS_UPSTREAM_AUTOMATION.md)整理現況、候選審閱、GitHub Actions 啟用條件與回退驗收。目前桌面版採人工安裝。
+
 [Component review](JC-PHASE-3-supply-chain.md) · [Phase 2 results](JC-PHASE-2.md) · [Phase 1 isolation](JC-PHASE-1.md)
 
 The [release ledger](../electron/jc-releases.json) dates v1.0.0 through v1.4.0 to December 15, 2026 and v1.5.0 through v1.9.0 to December 16. The first four entries were reconstructed from the phase records and English UI fix. These are local builds based on upstream Liney 1.3.25 (`fda5aa5`). The version labels do not imply Git tags or separate historical source snapshots.

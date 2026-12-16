@@ -72,7 +72,7 @@ Choose **Download chat history** in the conversation header to save available me
 
 ## Setup
 
-Use a reviewed Liney JC package for Ubuntu. Check the package checksum against the [installation guide](docs/JC-AUTOMATION.md#ubuntu-升級) and follow the steps for your version. Updates are manual.
+Use a reviewed Liney JC package for Ubuntu. Check the package checksum against the [installation guide](docs/JC-AUTOMATION.md#ubuntu-升級) and follow the steps for your version. Updates are manual. The [LINEJS update plan](docs/LINEJS_UPSTREAM_AUTOMATION.md) describes proposed checks and rollback steps. Scheduled upgrades are off.
 
 Before moving an encrypted profile, read the [recovery guide](docs/JC-PHASE-3.md). You’ll need the original system keyring.
 

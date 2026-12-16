@@ -1,105 +1,152 @@
-# Following LINEJS upstream safely
+# Liney JC｜LINEJS 更新架構與驗收計畫
 
-- **Source of truth:** `https://jsr.io/@evex/linejs/meta.json`.
-  The updater chooses the highest published, non-yanked stable semantic version;
-  it does not install prerelease packages or a GitHub-only, unpublished tag.
-- **Dependency:** exact `npm:@jsr/evex__linejs@VERSION` pin, lockfile, and
-  `LINEJS_VERSION` in the adapter are advanced together.
-- **GitHub Actions:** every six hours (and manually) the LINEJS update workflow
-  checks JSR. When a newer stable version exists, it builds and tests the
-  candidate and opens an **unmerged PR** with upstream notes and the review
-  checklist.
-- **Local desktop timer:** every six hours it runs `--check` only. It reports
-  results at `~/.local/state/liney/linejs-auto-update.status`, without modifying
-  the source, session, application binary, or running LINE client.
-- **Opt-in local apply:** `sh scripts/auto-update-linejs-local.sh --apply` is
-  available for a developer with a **clean** worktree; it runs the full tests,
-  lint, frontend build, and sidecar build before changing installed binaries.
-  Manual live login, E2EE, PUSH, media and call verification remains mandatory
-  before publishing a stable release.
+**2026-12-16 設計提案**　建議自動追蹤上游、準備候選版本、執行隔離測試。維護者核准原始碼變更後，使用者另行選擇何時切換桌面版。現行版本繼續執行。本文未啟用排程、PR、發布或安裝。
 
-Liney must retain its LINEJS adapter boundary. Upstream library support does
-not automatically make every LINE/LINEJS API a working Linux client feature.
+[現況](#baseline) · [更新流程](#flow) · [GitHub 啟用條件](#actions) · [驗收](#acceptance) · [回退](#rollback) · [分期](#delivery)
 
-## Release channels
+[桌面更新政策](UPDATE_FEED.md) · [版本與操作](../README.md#jc-versions) · [安裝與驗收](JC-AUTOMATION.md#reproducible-checks)
 
-`electron/runtime-paths.mjs` resolves one channel per process. Channels never
-share a data directory, a Wallet item, or an encrypted fallback file: two
-processes rotating the same refresh token is what silently logs one of them out.
+## 為什麼需要
 
-| Build | Channel | Data directory | Wallet namespace |
-| --- | --- | --- | --- |
-| unpackaged (`electron .`) | `dev` | `~/.local/share/liney-electron-dev` | `liney:dev:*` |
-| packaged preview | `preview` | `~/.local/share/liney-electron-preview` | legacy item names |
-| packaged stable | `stable` | `~/.local/share/liney` | `liney:stable:*` |
+通訊協定可能先於桌面程式改變。最值得節省的是每天查版本的時間，最需要保護的是帳號可用性、私人訊息與本機歷史。LINEJS 參與登入、加解密、推播和附件存取。即使只更新修補版，也要能回答三個問題。
 
-The packaged channel comes from `lineyChannel` in the app manifest, written by
-`electron-builder` (`build.extraMetadata.lineyChannel`). A user does not need to
-set `LINEY_ELECTRON_STABLE`; the environment flag remains as a debug override.
+1. 上游實際發布了哪些程式碼，是否影響這台桌面使用的功能？
+2. 哪些相容性已驗證，哪些仍待測試帳號確認？
+3. 這次切換若失敗，哪個舊版本能安全開啟目前的資料？
 
-Both preview and stable take a `requestSingleInstanceLock()` scoped to their
-own `userData` directory, so a second copy of the same channel focuses the first
-instead of rotating the same session.
+日常體驗以安靜為主。背景只查公開套件資訊。查無更新時不跳通知。需要決策時只顯示一張摘要，列出新舊版本、影響功能、已通過與待驗項目、回退版本，提供「查看差異」「稍後提醒」。核准安裝時明示需要重啟。更新服務不取得聊天室清單、訊息、LINE 憑證或 Agent 權限。
 
-The DEB and RPM keep separate identities: stable installs `liney` into
-`/opt/Liney`, preview installs `liney-preview` into `/opt/LineyPreview`, so both
-channels can be installed on one machine. Their data dirs and credential
-namespaces are separate either way.
+<a id="baseline"></a>
 
-If the desktop keyring is still locked at autostart, the engine retries the
-credential restore for up to a minute instead of leaving the login screen up
-permanently.
+## 已確認的現況
 
-## Release gate
+| 範圍 | 2026-12-16 查核 | 設計影響 |
+| --- | --- | --- |
+| 依賴 | [JSR](https://jsr.io/@evex/linejs/meta.json)、npm 相容端、本機安裝、兩份鎖檔與 [adapter](../engine/linejs/adapter.ts) 均為 3.6.14。穩定版篩選測試 5 項通過 | 今天沒有待升級版本。以可取得的 JSR 套件決定候選，另參考[上游發行紀錄](https://github.com/evex-dev/linejs/releases) |
+| 完整性 | [來源基準](../scripts/jc-linejs-pins.json)涵蓋核心 498 個檔案與型別套件 9 個檔案。本機完整性檢查通過 | 雜湊確認內容一致，變更仍須審閱。[供應鏈紀錄](JC-PHASE-3-supply-chain.md)列有 JSR 公告查核缺口 |
+| GitHub | 公開獨立庫。查核時的 main 為 `f0b2713`（v1.8.0），本次將 [v1.9.0 建置基線](https://github.com/JasonLn0711/Liney-jc/commit/f5ee5eb7498830b2d541b19a27c38529eed11374)納入版本歷程 | 候選從指定的乾淨提交建立。先讓發布基線包含要保留的日常功能，避免用舊 main 覆蓋較新的本機版本 |
+| 自動化 | Actions 在儲存庫層級停用，個別 [LINEJS 工作流程](../.github/workflows/linejs-auto-update.yml)雖標示 active，只有 PR 和手動入口。main 未受保護，無適用分支規則。預設權限 read，建立及核准 PR 選項關閉 | 目前沒有每六小時檢查。把庫層級、工作流程與實際執行結果分開查核 |
+| 桌面 | Ubuntu 未發現 LINEJS systemd 計時器。[舊 shell 腳本](../scripts/auto-update-linejs-local.sh)進入後立即退出。[Electron 更新程式](../electron/updater-config.mjs)未設定供應者 | 使用受審閱的整包更新，登入前收訊服務與更新檢查各自獨立 |
 
-A tag (`v*`) or a manual dispatch runs `.github/workflows/release.yml`:
+現有唯讀查核可在安裝相依套件的專案根目錄執行。最後一項需要已建置的原生元件。
 
-1. `verify` resolves the channel and runs `npm run verify:release`
-   (website content build, tests, lint, engine bundle, React production build,
-   whitespace check). Publish jobs `needs: verify`.
-2. `release-linux` builds through `scripts/electron-build.mjs <channel>`.
-   Stable uses `dev.cytechteam.liney` and `Liney-<version>-<arch>` artifacts;
-   preview keeps the `Liney-Electron-Preview-*` identity.
-3. `flatpak` is preview-only until a stable Flathub app id and branch exist.
-4. `publish-release` marks a tag as a prerelease unless it matches
-   `vMAJOR.MINOR.PATCH` (no suffix).
+```sh
+node_modules/.bin/bun scripts/update-linejs-release.ts --check
+node_modules/.bin/bun test scripts/linejs-upstream-version.test.ts
+node scripts/jc-integrity.mjs
+```
 
-`Liney-Electron-Preview-*` releases stay prereleases so stable clients ignore
-them; stable clients only see `vX.Y.Z` releases.
+[更新腳本](../scripts/update-linejs-release.ts)省略 `--check` 時會修改工作區並安裝套件。現行流程只提交 package.json、bun.lock 及 adapter，還缺 package-lock.json、型別依賴核對、來源審閱和 JC 封裝驗證。安裝失敗可能以退出碼 0 結束。現有 `--check` 也可能把已撤回的較高版本判成最新。排程應讀取結構化結果，分別處理這兩種情況。
 
-## Stable auto-update policy (not enabled yet)
+<a id="flow"></a>
 
-Target policy, in order of risk:
+## 更新流程
 
-- **Patch:** may be auto-released after the full gate plus a canary run against
-  a real LINE account.
-- **Minor:** open a PR and wait for an adapter review; never auto-merge.
-- **Major:** open an issue only.
+```mermaid
+flowchart TD
+  A[每日唯讀查詢或手動重查] --> B{來源與版本判定}
+  B -->|無變更| C[更新最後成功時間]
+  B -->|撤回或異常| D[暫停並通知維護者]
+  B -->|新版| E[隔離解析依賴與差異]
+  E --> F[無憑證環境建置及測試]
+  F --> G{差異與證據完整}
+  G -->|否| D
+  G -->|是| H[人工審查 PR 和來源雜湊]
+  H --> I[依核准提交重建及驗證 DEB]
+  I --> J[專用測試帳號驗收]
+  J --> K{使用者核准切換}
+  K -->|稍後| L[保持現行版本]
+  K -->|核准| M[本機切換並檢查健康狀態]
+  M -->|異常| N[停止候選並檢查回退相容性]
+  M -->|正常| O[記錄已安裝版本及回退點]
+```
 
-The canary is the blocker. It must run on a self-hosted runner with a persistent
-data directory, `concurrency: 1`, and a dedicated LINE account. GitHub-hosted
-runners change IP on every run, which can trigger LINE risk control and looks
-exactly like a Liney logout bug. Until that runner exists, the automated
-workflow keeps opening PRs and no release is tagged automatically.
+### 1. 發現與判定
 
-### Canary runner checklist
+- 第一階段用 Ubuntu 使用者計時器，每天台北時間 09:17 檢查，開機補跑，隨機延後最多 10 分鐘。用固定、已審閱的檢查程式和唯讀版本清單，不執行工作區任意程式。獨立的「立即檢查」走相同流程。日後改由 GitHub 主責時關閉本機週期查詢。
+- [選版器](../scripts/linejs-upstream-version.ts)依數字比較版本，排除測試版與撤回版。再檢查目前版本是否缺失、撤回、同版換檔或來源不符。JSR、npm 相容端與套件內容一致後才準備候選。GitHub 標籤只供比對。
+- 每次查詢限時 15 秒。暫時網路錯誤或相容端尚未同步，依序於 15 分鐘、1 小時、6 小時後重試。連續 48 小時無成功查核顯示「狀態未確認」。保留最後成功時間。來源異常、撤回與可信安全公告立即通知，禁止自動降版。
+- 修補版和次版可自動建立候選。主版先提供影響報告，經維護者同意再試建。若登入或推播已異常，允許立即重查與針對性驗證；沒有版本可用時記錄服務異常，避免反覆重登入。
+- 以「基線提交、LINEJS 版本、套件完整性值」去重，每次只處理一個候選。同一事件只通知一次，狀態改變再通知。新版取代舊候選時標記過期，保留審閱紀錄。暫緩一般更新 7 天，撤回與安全事件仍單獨提示。
 
-- Register a self-hosted Linux runner with a unique label (`liney-canary`) and
-  `concurrency: 1`; never use a GitHub-hosted runner for a real account.
-- Use a dedicated OS user and a persistent data directory such as
-  `/var/lib/liney-canary` (mode `0700`), plus a separate `LINEY_CONFIG_DIR`.
-- Use a dedicated LINE account and set `LINEY_CLIENT_SUFFIX=Canary` so LINE sees
-  a separate device from the daily client.
-- Log in once with QR on that machine. Never commit or upload the session.
-- Candidate job: build the engine from the PR, start with auto-restore, assert
-  `auth.ready`, keep push alive for 15 minutes, send one self-message, assert no
-  `auth.restore_failed` and no `session-ended` in `auth-diagnostics.jsonl`.
-- Create a patch tag only after two consecutive green canary runs.
+### 2. 候選與審閱
 
-## Diagnosing a logout report
+以主分支已核對的提交建立一次性工作區。第一步停用套件生命週期腳本，檢查來源、完整性、授權、相依樹、安裝腳本與傳輸目的地。只在無秘密、無日常設定檔的一次性環境執行候選程式。任何失敗直接丟棄工作區。
 
-Every engine writes a redacted journal at
-`<data dir>/auth-diagnostics.jsonl` (rotated at 256 KiB). It records storage
-probe results, credential source, restore/ready/rotation/session-end events and
-LINE error codes. It never records tokens, passwords, MIDs, emails or message
-content. Ask for that file, not a screenshot of the console.
+| 必查項 | 接受條件 |
+| --- | --- |
+| 版本 | package.json 精確指定核心版本，bun.lock 與 package-lock.json 可各自重建，adapter 常數、安裝版本與封裝版本一致。型別套件依實際解析版本獨立核對，無其他套件意外升級 |
+| 來源 | 核對可下載套件與上游差異。檢查登入、token 儲存、E2EE、推播、媒體、端點、遙測與日誌。檢視 `node scripts/jc-integrity.mjs --inspect` 的候選值。維護者確認來源後才納入新基準，禁止自動覆寫舊基準來消除失敗 |
+| 證據 | 先執行不依賴新基準的離線測試。審閱後以新基準重跑完整關卡，為新建置產生獨立 [SBOM](../scripts/jc-sbom.mjs) 和校驗紀錄，保留歷史證據。需要採用新 API 時另提功能變更並更新[功能對照](LINEJS_FEATURE_COVERAGE.md) |
+| 權限 | 自動化只產生候選、摘要與測試結果。AI 可選擇性整理公開變更，將發行說明視為外部資料，無權執行其中指令、讀取 LINE 資料、核准、簽署或發布。AI 不可用時保留原始差異與清單 |
+
+### 3. 狀態與交付資料
+
+建議以單一版本化 JSON 紀錄保存狀態。本機以使用者專屬目錄和原子替換寫入，執行中取得互斥鎖。公開 CI 只產生去識別的建置結果，與本機收據分開。
+
+| 紀錄 | 欄位與用途 |
+| --- | --- |
+| 查核 | schema、來源、checkedAt、lastSuccessAt、installed、mainPinned、latestStable、status、reason、nextRetryAt。安裝版本須從已核驗的安裝收據取得；無收據標示未知 |
+| 候選 | baseSHA、candidateSHA、LINEJS 與 types 版本、套件及來源雜湊、鎖檔雜湊、測試結果與證據連結。區分通過、失敗、未執行 |
+| 交付 | JC 版號、build ID、平台與架構、整包 SHA-256、簽署身分或獨立可信校驗來源、核准紀錄、前一版、資料格式與回退測試結果 |
+
+核准綁定實際提交及成品。基線、程式、相依套件或成品改變時，相應核准失效。合併只更新原始碼。發版、下載、啟動與驗收分別記錄。現有 v1.9.0 及 v1.4.0 不因本設計增加版號。
+
+<a id="actions"></a>
+
+## GitHub Actions 啟用條件
+
+**建議切換時機**　需要電腦離線時持續檢查，或需要團隊共用候選測試時，將排程移至 GitHub。若只需要本機提醒，第一階段即可長期使用。
+
+1. 先盤點同庫 6 個工作流程。[預覽建置](../.github/workflows/electron-react-preview.yml)會回應 main 與 PR，[貢獻檢查](../.github/workflows/tll-contribution-acceptance.yml)會回應 PR，[發版](../.github/workflows/release.yml)有寫入權限及標籤入口。評估或停用未使用的網站與星數流程，查核第三方 Action 的完整提交 SHA。不要直接替現有更新工作增加 schedule，因為現行非 PR 分支會執行具有寫入權限的安裝與測試。
+2. 先在 main 準備唯讀工作流程。僅允許受信任的 main 排程與手動查詢，預設 `contents: read`、不持久化 checkout 憑證、限時、限制併發。採 GitHub 託管的拋棄式 runner。公開 PR 只使用模擬資料，無桌面或簽署權限，不連接個人主機。啟用前檢查外部 PR 審批、Action 來源限制及其他工作流程的觸發範圍。
+3. 啟用後先手動驗證唯讀查詢，再設定 `17 1 * * *`（UTC，台北 09:17）。檢查實際排程執行及過期告警。明確驗證 main 上的 PR 檢查、禁止強推及受控合併規則；規則未到位時維持人工提交。維護者以 GitHub 執行摘要查看結果，失敗通知須另驗證送達。獨立監看最後成功時間，避免排程停止後無人察覺。
+4. 預設產出差異供人工開 PR。需要自動開 PR 時，另設受控寫入工作，從可信 main 重建白名單檔案，驗證版本、基線、路徑及格式，禁止執行候選程式或套用任意補丁。優先使用限定本庫的短效 GitHub App 權杖，僅開放必要的內容與 PR 寫入。只推新候選分支，禁止直推 main、強推、發標籤或自我核准。分支已存在先比較內容，遇人工修改即停。無權建立 PR 時提供可下載差異與手動步驟。
+5. PR 加入兩份鎖檔、adapter、pins、完整性腳本和工作流程的路徑觸發。現行 TLL 檢查要求明確同意聲明，機器人不得代勾。由有權同意者處理，未完成則保留草稿。逐項查候選 SHA 對應的必要檢查；未觸發、待核准、跳過和逾時均不能放行。若維護者只有一人，先以人工審閱差異及本機核准交付，明列未做獨立複核。
+6. 隨時可停用更新工作流程、取消待執行工作、撤銷專用憑證，保留最後成功收據與已安裝版本。切回本機檢查前確認無第二個排程。若庫層級開關由本功能首次啟用，回復前先核對其他工作流程是否已開始使用。
+
+依據：[儲存庫 Actions 設定](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository) · [觸發與審批](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow) · [工作流程安全](https://docs.github.com/en/actions/reference/security/secure-use)
+
+<a id="acceptance"></a>
+
+## 驗收與停止條件
+
+| 層級 | 必測情境 | 通過條件 |
+| --- | --- | --- |
+| 版本與通知 | 相同版本、數字排序、預發版、撤回、來源錯誤、網路逾時、同版換檔、重複執行、離線補查 | 無更新不寫程式檔；異常保留上次成功結果，無重複 PR、無誤降版 |
+| 候選 | npm 相容端延遲、安裝失敗、兩份鎖檔不一致、雜湊漂移、工作區有未發布內容 | 可區分等待、失敗與需人工審閱；現行版本及工作區不變 |
+| 隔離回歸 | `npm run verify:release`、`npm run security:phase3`、`npm run electron:smoke` 與[桌面操作測試](JC-AUTOMATION.md#reproducible-checks) | 模擬登入、加密儲存、同步去重、未讀預覽、草稿權限、轉傳、複製及收回內容隔離均符合發布基線。前置原生元件或測試環境缺少時標示未執行 |
+| 套件 | `npm run build:deb`、[封裝檢查](../scripts/jc-preview-package-check.sh)、[升降版測試](../scripts/jc-upgrade-check.py) | 核對成品、沙箱、Worker、離線重啟與設定保留。現有測試需要本機 jc.6 安裝包；另補上一個日常版 → 候選 → 上一版 → 候選的往返測試 |
+| 受控實機 | 獨立 OS 使用者、專用 LINE 測試帳號、一次一個候選，桌面外人工操作 | 重新登入與重啟後還原、E2EE、收訊及推播重連。指定收件人後才測試傳送、媒體與已讀回條；通話變更加測通話。未授權或未驗證時留在候選階段 |
+| 部署 | 錯誤架構、錯誤校驗值、過期核准、程式占用、更新中斷、啟動失敗、冷開機 | 拒絕錯包；中斷後能辨認前一版；確認登入前、登入後交接只有一個資料庫持有者。未重開機只報啟動設定已核對 |
+
+帳號、網路目的地、日誌或資料格式的變更需另列風險與人工複核。公用 CI 不接收實機帳號、真實對話、剪貼簿、資料庫、金鑰、完整診斷或家目錄路徑。實機只回報測試項目、結果、版本及去識別錯誤類別。
+
+<a id="rollback"></a>
+
+## 發布通道與回退
+
+[執行環境](../electron/runtime-paths.mjs)按通道分隔設定、資料與鑰匙圈命名空間。開發版使用 `liney-jc-dev`，Preview 使用 `liney-jc-preview`，封裝 Stable 使用 `liney-jc`。v1.4.0 是保留的 **Preview 回退基準**（jc.6）。它和日常版會使用同一份 Preview 資料。測試須使用獨立設定檔，不可並行操作日常帳號。
+
+### 切換與回退
+
+1. 每次交付都用[版本表](../electron/jc-releases.json)指定新的 JC build ID。依[升級說明](JC-AUTOMATION.md#ubuntu-升級)驗證可信來源的 SHA-256、平台及架構。遠端無人值守安裝另需可信簽署金鑰、撤銷與防舊版重放機制，首期不開放。
+2. 在新目錄準備完整套件，保留上一個已知可用版本與 jc.6。記錄桌面、登入啟動、登入前及交接服務的原始指向。等待草稿與待送佇列保存；有通話、未完成傳輸或無法安全停止時延後。核准後停止舊程序與背景持有者，確認資料庫已釋放。
+3. 進行一致性備份並驗證可讀。資料留在本機加密保護範圍，不匯出鑰匙圈秘密。以[安裝器](../scripts/jc-install-preview.py)更新入口，保留現有啟用偏好。新增切換日誌逐步記錄準備、切換、啟動與確認，讓中斷後可恢復原指向。
+4. 啟動後核對實際執行路徑、app.asar、Worker 回應、單一資料庫持有者、原有設定及無重啟循環。鎖定時顯示等待解鎖，服務離線與本機啟動失敗分開處理。保留原版直到下次成功交接。
+5. 異常時停止候選並暫停重試。資料格式相容且已驗證時回到上一個可用版本並重驗入口。格式不相容、候選已寫入新資料或狀態不明時先保存現況，人工確認資料遷移和還原方案；禁止直接覆寫新訊息、倒回 token 或重送待送訊息。已撤回或已知不安全的版本不可自動選作回退點。
+
+<a id="delivery"></a>
+
+## 分期與完成判準
+
+| 階段 | 交付範圍 | 下一步條件 |
+| --- | --- | --- |
+| A 本機查核 | 延伸現有 --check，補狀態檔、每日 timer、撤回判定與通知。維護者可手動重查或暫停 | 模擬版本矩陣通過；在離線、重啟及漏跑後驗證一次補查，無任何安裝動作 |
+| B 隔離測試 | 對齊發布基線、雙鎖檔和來源審閱，輸出可審閱差異及測試摘要 | 用歷史版本演練一次升級與一次刻意失敗。能重建、追溯及丟棄候選 |
+| C 共用 CI | 依需要啟用 GitHub 唯讀排程與 PR 驗證。自動開 PR 另按寫入條件啟用 | 確認真實排程、權限、失敗告警、待核准 PR 與停用復原，關閉重複計時器 |
+| D 核准交付 | 受控實機驗收、本機整包切換、健康檢查及回退 | 上一版與 jc.6 路徑分別驗證，使用者確認真實驗收結果後才切換 |
+
+首個實作範圍為 A。B、C、D 可沿用手動流程逐步驗證。自動合併、無人值守安裝、替換執行中的 LINEJS、發布穩定版與自動傳送測試訊息均不在這次設計的預設行為內。
+
+[較早的上游設計與診斷說明](https://github.com/JasonLn0711/Liney-jc/blob/f0b2713574a37fde8b86e5fc60b2906958a3fd12/docs/LINEJS_UPSTREAM_AUTOMATION.md)保留原始六小時排程及測試帳號方案供追溯。JC 現況以上方查核為準。

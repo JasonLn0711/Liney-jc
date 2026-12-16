@@ -24,10 +24,10 @@ and host rather than by URL prefix. The smoke run fails on any CSP violation.
 
 ## Release channels
 
-`electron/runtime-paths.mjs` assigns each build its own data directory and
-credential namespace so dev, preview and stable can never rotate the same LINE
-refresh token. See `docs/LINEJS_UPSTREAM_AUTOMATION.md` for the channel table,
-the release gate and the stable auto-update policy.
+JC separates dev, preview and stable profiles by channel. Preview builds of
+different versions share a profile, including the v1.4.0 fallback. See the
+[LINEJS update plan](LINEJS_UPSTREAM_AUTOMATION.md#rollback) for profile
+isolation, package verification and recovery before switching builds.
 
 ## Push and notifications
 

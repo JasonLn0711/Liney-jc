@@ -8,6 +8,10 @@ Use a reviewed JC package and its trusted SHA-256 digest. Follow the [Ubuntu ins
 
 The desktop has no update timer, feed provider or install handler. Electron Builder uses `publish: null` and `--publish never`. [Pinned native helpers](../scripts/electron-stage-helpers.mjs) come from the original Liney project at build time. See the [component review](JC-PHASE-3-supply-chain.md).
 
+## LINEJS dependency checks
+
+The [LINEJS update plan](LINEJS_UPSTREAM_AUTOMATION.md) covers version detection, isolated testing, review and recovery. Run `node_modules/.bin/bun scripts/update-linejs-release.ts --check` in a prepared checkout for a read-only comparison with JSR. The check reads the project dependency pin. It does not inspect or update a running desktop.
+
 ## GitHub
 
 GitHub Actions remains disabled. The [preview workflow](../.github/workflows/electron-react-preview.yml) targets main. The [release workflow](../.github/workflows/release.yml) checks JC build tags against the package version and targets this repository. LINEJS proposals, the legacy website and star charts have no scheduled or automatic publishing jobs. An automated desktop feed would require a JC signing identity, rollback policy and package verification.
