@@ -1,3 +1,4 @@
+import { useMessageCopy } from "./lib/use-message-copy";
 import { Avatar } from "./components/Avatar";
 import {HistoryButton,HistoryInline,HistoryLock} from "./components/LocalHistory";
 import {RoomPreview} from "./components/RoomPreview";
@@ -4325,6 +4326,7 @@ function MainApp() {
           </div>
         </section>
       ) : <TimelineConversation
+        selfName={profile?.displayName ?? ""}
         chat={activeChat}
         transportState={transportState}
         transportVisible={authenticated && usesEngineRuntime}
@@ -5313,6 +5315,7 @@ function StickerPackCover({ packageId, fallback }: { packageId: string; fallback
 }
 
 function Conversation({
+  selfName,
   onBrowse,
   chat,
   transportState,
@@ -5375,6 +5378,7 @@ function Conversation({
   transportState: "unknown" | "connected" | "reconnecting" | "degraded";
   transportVisible: boolean;
   messages: Message[] | undefined;
+  selfName: string;
   composer: string;
   onBrowse: (step: number) => void;
   onComposer: (value: string) => void;
@@ -5452,6 +5456,7 @@ function Conversation({
     window.addEventListener("resize", resizeComposer);
     return () => window.removeEventListener("resize", resizeComposer);
   }, [resizeComposer]);
+  const copying = useMessageCopy(chat, messages, selfName);
   const messageStageRef = useRef<HTMLDivElement>(null);
   const consumedJumpNonceRef = useRef(0);
   const jumpHighlightTimerRef = useRef<number | null>(null);
@@ -6430,6 +6435,7 @@ function Conversation({
         composerRef.current?.focus({ preventScroll: true });
       }, "reply-action")}
       {isForwardableMessage(message) && action(t("ส่งต่อ"), Share2, () => onForward(message), "forward-action")}
+      {!message.unsent && action(t("คัดลอก"), Copy, () => void copying.single(message), "copy-action")}
       {message.author === "me" && message.status === "sent" && !message.unsent &&
         action(t("ยกเลิกข้อความ"), Undo2, () => onUnsend(message), "danger-action")}
       {!compact && action(t("ลบเฉพาะคุณ"), null, () => onDeleteForMe(message), "danger-action")}
@@ -6526,9 +6532,10 @@ function Conversation({
       ) : null}
 
       <div className="message-stage-wrap">
+      {copying.notice && <div role="status" className="copy-notice">{copying.notice}</div>}
       <div
         ref={messageStageRef}
-         className={`message-stage ${empty ? "message-stage-empty" : ""}`}
+         className={`message-stage ${copying.dragging ? "copy-drag" : ""} ${empty ? "message-stage-empty" : ""}`}
         onScroll={handleMessageScroll}
         onWheel={(event) => {
           browsingHistory.current=false;
@@ -6542,6 +6549,7 @@ function Conversation({
           // Treat grabbing the native scrollbar as intentional history browsing.
           const rect = event.currentTarget.getBoundingClientRect();
           if (event.clientX >= rect.right - 18) stopFollowingBottom();
+          else copying.start(event);
         }}
         onKeyDown={(event) => {
           if (["ArrowUp", "PageUp", "Home"].includes(event.key)) stopFollowingBottom();
@@ -6695,7 +6703,8 @@ function Conversation({
                 key={`message-wrap-${message.id}`}
                 ref={messageVirtualizer.measureElement}
                 data-index={virtualItem.index}
-                className="message-wrap"
+                data-copy-id={message.id}
+                className={copying.selected(index) ? "message-wrap copy-selected" : "message-wrap"}
                 style={{
                   position: "absolute",
                   top: 0,

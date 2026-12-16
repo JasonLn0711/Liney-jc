@@ -285,6 +285,18 @@ button { border: 0; background: none; cursor: pointer; }
 .call-history-canceled .call-history-icon, .call-history-rejected .call-history-icon, .call-history-no-response .call-history-icon { color: var(--muted); }
 .message-meta { min-height: 18px; margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--subtle); font-size: 9px; }
 .message-action-anchor { position: relative; display: flex; flex-direction: column; align-items: inherit; max-width: 100%; }
+.copy-drag, .copy-drag * { user-select: none; cursor: ns-resize; }
+.copy-drag .message-tools { visibility: hidden; }
+.message-wrap.copy-selected {
+  background: color-mix(in srgb, var(--green) 13%, transparent);
+  box-shadow: inset 3px 0 var(--green);
+}
+.copy-notice {
+  position: absolute; z-index: 10; top: 8px; left: 50%; transform: translateX(-50%);
+  padding: 6px 14px; border-radius: 20px; border: 1px solid var(--border);
+  background: var(--panel); color: var(--text); box-shadow: 0 2px 8px #0002;
+  font-size: 13px; pointer-events: none; white-space: nowrap;
+}
 .message-row { container: message / inline-size; }
 .message-tools {
   position: absolute; top: 50%; transform: translateY(-50%); z-index: 5;
@@ -319,8 +331,8 @@ button { border: 0; background: none; cursor: pointer; }
   color: var(--text);
 }
 .message-tools .forward-action { border-inline-start: 1px solid var(--border); }
-.message-row.theirs .message-cluster { max-width: min(520px, 70%, 100cqw - 245px); }
-.message-row.mine .message-cluster { max-width: min(520px, 70%, 100cqw - 260px); }
+.message-row.theirs .message-cluster { max-width: min(520px, 70%, 100cqw - 275px); }
+.message-row.mine .message-cluster { max-width: min(520px, 70%, 100cqw - 290px); }
 @container message (width < 670px) {
   .message-tools { display: grid; grid-template-columns: 28px auto auto; }
   .message-tools :is(.reply-action, .forward-action) {
