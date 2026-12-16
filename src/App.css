@@ -307,10 +307,32 @@ button { border: 0; background: none; cursor: pointer; }
 :root[data-theme="dark"] .reply-action svg { color: #80baff; }
 :root[data-theme="dark"] .forward-action svg { color: #50ddb0; }
 :root[data-theme="dark"] .danger-action svg { color: #ff909b; }
+.message-tools :is(.reply-action, .forward-action) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 6px;
+  width: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.message-tools .forward-action { border-inline-start: 1px solid var(--border); }
+.message-row.theirs .message-cluster { max-width: min(520px, 70%, 100cqw - 245px); }
+.message-row.mine .message-cluster { max-width: min(520px, 70%, 100cqw - 260px); }
 @container message (width < 670px) {
-  .message-tools { display: grid; grid-template-columns: repeat(3, 28px); }
-  .message-row.theirs .message-cluster { max-width: min(70%, 100cqw - 140px); }
-  .message-row.mine .message-cluster { max-width: min(70%, 100cqw - 102px); }
+  .message-tools { display: grid; grid-template-columns: 28px auto auto; }
+  .message-tools :is(.reply-action, .forward-action) {
+    flex-direction: column;
+    padding: 2px 4px;
+    gap: 1px;
+    font-size: 10px;
+    height: 37px;
+  }
+  .message-tools button { align-self: center; }
+  .message-row.theirs .message-cluster { max-width: min(70%, 100cqw - 185px); }
+  .message-row.mine .message-cluster { max-width: min(70%, 100cqw - 145px); }
 }
 @media (hover: none) and (pointer: coarse) {
   .message-tools { opacity: 1; pointer-events: auto; }

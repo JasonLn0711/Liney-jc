@@ -39,7 +39,7 @@ import {
   LoaderCircle,
   LogIn,
   LogOut,
-  Forward,
+  Share2,
   Maximize2,
   Mail,
   MessageCircle,
@@ -6405,7 +6405,8 @@ function Conversation({
           setReactionMenuId(null);
           run();
         }}>
-        {Icon && <Icon size={16} />}{!compact && label}
+        {Icon && <Icon size={16} />}
+        {!compact ? label : (Icon === Reply || Icon === Share2) && <span>{label}</span>}
       </button>
     );
     return <>
@@ -6414,7 +6415,7 @@ function Conversation({
         onReply(message);
         composerRef.current?.focus({ preventScroll: true });
       }, "reply-action")}
-      {isForwardableMessage(message) && action(t("ส่งต่อ"), Forward, () => onForward(message), "forward-action")}
+      {isForwardableMessage(message) && action(t("ส่งต่อ"), Share2, () => onForward(message), "forward-action")}
       {message.author === "me" && message.status === "sent" && !message.unsent &&
         action(t("ยกเลิกข้อความ"), Undo2, () => onUnsend(message), "danger-action")}
       {!compact && action(t("ลบเฉพาะคุณ"), null, () => onDeleteForMe(message), "danger-action")}
