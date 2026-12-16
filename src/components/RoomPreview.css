@@ -1,0 +1,270 @@
+.peek-row {
+  display: flex;
+  align-items: center;
+}
+.peek-row .chat-item {
+  flex: 1;
+  min-width: 0;
+}
+.peek-row .peek-open,
+.room-preview button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 34px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  padding: 7px;
+}
+.peek-row .peek-open,
+.peek-welcome p svg,
+.room-preview header > svg {
+  color: var(--preview-icon);
+  stroke-width: 1.65;
+}
+.peek-row .peek-open svg {stroke-width:inherit}
+.peek-row .peek-open:is(:hover,:focus-visible) {color:var(--text)}
+.peek-row .peek-open:hover,
+.room-preview button:hover,
+.room-preview button[aria-pressed="true"] {
+  background: var(--panel-3);
+}
+.room-preview {
+  width: min(620px, 96vw);
+  max-height: 92dvh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 15px;
+  overflow: hidden;
+}
+.room-preview[open] {
+  display: flex;
+  flex-direction: column;
+}
+.room-preview::backdrop {
+  background: rgb(10 19 34 / 0.48);
+}
+.room-preview header,
+.room-preview footer,
+.peek-feed article > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px;
+}
+.room-preview header > div,
+.room-preview footer small {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.room-preview small {
+  display: block;
+  font-size: 13px;
+  color: var(--link);
+}
+.peek-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 20px;
+  background: var(--panel-2);
+  scrollbar-gutter: stable;
+}
+.peek-feed article {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.peek-feed article > div {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.peek-feed bdi {
+  overflow-wrap: anywhere;
+}
+.peek-feed time {
+  margin-left: auto;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.room-preview p,
+.room-preview textarea,
+.room-preview blockquote {
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  margin: 5px 0;
+}
+.peek-feed {
+  font-size: 16px;
+}
+.peek-feed.large {
+  font-size: 20px;
+}
+.peek-divider {
+  text-align: center;
+  padding: 8px;
+}
+.room-preview section,
+.room-preview details {
+  background: var(--panel);
+  padding: 14px;
+  border-radius: 12px;
+  margin: 12px 0;
+}
+.room-preview summary {
+  cursor: pointer;
+}
+.room-preview textarea {
+  width: 100%;
+  min-height: 96px;
+  background: var(--panel-2);
+  color: inherit;
+  border: 1px solid var(--border-strong);
+  padding: 10px;
+  border-radius: 8px;
+}
+.room-preview blockquote {
+  padding-left: 10px;
+  border-left: 3px solid var(--green);
+}
+.room-preview .peek-action {
+  background: var(--green-soft);
+  font-weight: 650;
+  padding: 8px 12px;
+}
+.room-preview button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.room-preview :focus-visible,
+.peek-open:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 1px;
+}
+.peek-open[data-draft="true"] {
+  position: relative;
+}
+.peek-open[data-draft="true"]::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  background: var(--green-strong);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.conversation-panel.peek-welcome {
+  grid-template-rows: 1fr;
+  place-items: center;
+  padding: 24px;
+}
+.peek-welcome .conversation-empty-state p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 14px 0;
+}
+.peek-welcome p svg {
+  flex: none;
+}
+.peek-welcome p span {
+  width: 8px;
+  height: 8px;
+  margin: 0 5px;
+  background: var(--green-strong);
+  border-radius: 50%;
+  flex: none;
+}
+.peek-feed .chat-preview-emoji {
+  display: inline-block;
+  width: 1.65em;
+  height: 1.65em;
+  vertical-align: middle;
+  object-fit: contain;
+}
+.peek-feed .peek-sticker {
+  display: block;
+  width: min(9em, 100%);
+  height: 8em;
+  object-fit: contain;
+  object-position: left;
+}
+.peek-media {
+  width: min(320px, 100%);
+  margin: 8px 0;
+}
+.peek-media.expanded {
+  width: 100%;
+}
+.peek-media img,
+.peek-media video {
+  display: block;
+  width: 100%;
+  height: 180px;
+  object-fit: contain;
+  background: var(--panel-3);
+  border-radius: 12px;
+}
+.peek-media.expanded img {
+  height: auto;
+  max-height: 65dvh;
+}
+.peek-media button {
+  width: 100%;
+  padding: 0;
+  cursor: zoom-in;
+}
+.peek-media.expanded button {
+  cursor: zoom-out;
+}
+.peek-media button.peek-load {
+  position: relative;
+  min-height: 110px;
+  background: var(--panel-3);
+  color: var(--link);
+  cursor: pointer;
+}
+.peek-load span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border-radius: 20px;
+}
+.peek-load img + span {
+  position: absolute;
+}
+.peek-media figcaption {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+@media (max-width: 520px) {
+  .room-preview header {
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 8px 12px;
+  }
+  .room-preview header > div {
+    min-width: calc(100% - 28px);
+  }
+  .room-preview header .lh-trigger {
+    margin-right: auto;
+  }
+}

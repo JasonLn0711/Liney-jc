@@ -18,7 +18,7 @@ type Note = {
 type NotesPage = { posts: Note[]; nextPostId?: string };
 
 export function LineNotesModal({ homeId, title, onClose }: { homeId: string; title: string; onClose: () => void }) {
-  const { t } = useAppTranslation();
+  const { t, td } = useAppTranslation();
   const [posts, setPosts] = useState<Note[]>([]);
   const [cursor, setCursor] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -119,7 +119,7 @@ export function LineNotesModal({ homeId, title, onClose }: { homeId: string; tit
           </div>
         </form>
 
-        {error && <p className="liney-albums-error" role="alert">{error}</p>}
+        {error && <p className="liney-albums-error" role="alert">{td(error)}</p>}
         {loading && <p className="liney-albums-empty"><LoaderCircle size={16} /> {t("กำลังโหลดโน้ต…")}</p>}
         {!loading && !error && posts.length === 0 && <p className="liney-albums-empty">{t("ยังไม่มีโน้ตในกลุ่มนี้")}</p>}
         {posts.map((post) => <article key={post.postId} className="liney-note-card">

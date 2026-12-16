@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 type ImageEditorTool = "view" | "draw" | "blur" | "text";
 
 export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () => void }) {
-  const { t } = useAppTranslation();
+  const { t, td } = useAppTranslation();
   const [error, setError] = useState("");
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -317,7 +317,7 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
         <img ref={sourceRef} className="image-viewer-source" src={src} alt="" onLoad={initialiseCanvas} onError={() => setError(t("เปิดรูปนี้ไม่สำเร็จ"))} />
         <canvas ref={canvasRef} className={`image-editor-canvas ${tool === "draw" || tool === "blur" ? "editing" : ""} ${panning ? "panning" : ""}`} style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={stopDrawing} onPointerCancel={stopDrawing} onDoubleClick={() => { if (tool === "view") resetView(); }} />
         {!ready && !error ? <span className="image-viewer-status">{t("กำลังเปิดรูป…")}</span> : null}
-        {error ? <span className="image-viewer-error">{error}</span> : null}
+        {error ? <span className="image-viewer-error">{td(error)}</span> : null}
         {saveNotice ? <span className="image-viewer-save-notice" role="status">{saveNotice}</span> : null}
         {textDraft ? (
           <form

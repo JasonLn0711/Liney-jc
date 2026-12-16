@@ -1,3 +1,5 @@
+import {HistoryButton,HistoryInline,HistoryLock} from "./components/LocalHistory";
+import {RoomPreview} from "./components/RoomPreview";
 import { collectDroppedFiles, hasFileDrag } from "./lib/drop";
 import { ipcErrorMessage } from "./lib/ipc-error";
 import { AnimatePresence, motion } from "motion/react";
@@ -8,7 +10,6 @@ import { emitTo, listen } from "./lib/desktop-api/event";
 import { getCurrentWindow } from "./lib/desktop-api/window";
 import { reduceLineTransportState } from "./transport-status";
 import { WebviewWindow } from "./lib/desktop-api/webview-window";
-import { releaseNotesText } from "./lib/release-notes";
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
@@ -16,6 +17,7 @@ import {
   Bell,
   BellOff,
   Clock,
+  Eye,
   EyeOff,
   UserMinus,
   UserCheck,
@@ -62,7 +64,6 @@ import {
   Star,
   Sun,
   TriangleAlert,
-  Trash,
   Undo2,
   Users,
   UserPlus,
@@ -86,10 +87,11 @@ import { LineNotesModal } from "./components/LineNotesModal";
 import { LineProfileSettings } from "./components/LineProfileSettings";
 import { FriendSyncDiagnostics } from "./components/FriendSyncDiagnostics";
 import { LineChatManageModal } from "./components/LineChatManageModal";
+import { ChatHistoryDownload } from "./components/ChatHistoryDownload";
 import { ForwardModal } from "./components/ForwardModal";
 import { ImageViewerOverlay } from "./components/ImageViewerOverlay";
 import { EngineRequestError, lineyEngine } from "./lib/engine";
-import { type AppLanguage, getLocaleTag, LanguageProvider, translateDisplayText, translateText, useAppTranslation } from "./lib/i18n";
+import { type AppLanguage, getLocaleTag, LanguageProvider, translateChatEvent, translateDisplayText, translateText, useAppTranslation } from "./lib/i18n";
 import { callMessagePreview, isForwardableMessage, liveMessagePreview, notificationSenderName, officialLineMessageUrl } from "./lib/message-presentation";
 import { notificationAvatarUrl, prepareNotificationArtwork } from "./lib/notification-avatar";
 import { chooseCallInput, chooseCallOutput } from "./lib/call-output";
@@ -98,7 +100,8 @@ import { shouldNotifyMessage } from "./lib/notification-policy";
 import { LineServicesSettings } from "./components/LineServicesSettings";
 import { defaultDialCode, normalizePhoneE164 } from "./lib/phone";
 import { parseInlineEmoji, type InlineEmoji } from "./lib/inline-emoji";
-import { chatPreviewParts } from "./lib/chat-preview";
+import { ChatPreviewEmoji, StickerImage } from "./components/LineArtwork";
+import { lineEmojiUrl } from "./lib/inline-emoji";
 import { buildMentionMetadata, mentionQueryAt, parseMessageMentions, type MentionCandidate, type MentionOption, type MessageMention } from "./lib/mentions";
 import { pendingNotificationJump } from "./lib/notification-jump";
 import { MarketingSite, type MarketingView } from "./marketing/MarketingSite";
@@ -255,27 +258,6 @@ const RECENT_STICKER_PACK_ID = "__recent__";
 type RecentSticker = { packageId: string; stickerId: string; version: string; option?: string; owned: boolean };
 type RecentEmoji = { productId: string; sticonId: string; version: string; resourceType: string; owned: boolean };
 
-function lineEmojiUrl(emoji: { productId: string; sticonId: string; resourceType?: string }): string {
-  // Animated LINE Emoji ship as a separate `_animation.png` asset.
-  const suffix = emoji.resourceType === "ANIMATION" ? "_animation" : "";
-  return `https://stickershop.line-scdn.net/sticonshop/v1/sticon/${encodeURIComponent(emoji.productId)}/android/${encodeURIComponent(emoji.sticonId)}${suffix}.png`;
-}
-
-/** Draws the LINE emoji a chat preview is made of instead of its placeholder text. */
-function ChatPreviewEmoji({ text, emoji }: { text: string; emoji: InlineEmoji[] }) {
-  return <>{chatPreviewParts(text, emoji).map((part, index) => part.type === "emoji"
-    ? <img
-        key={`e${index}`}
-        className="chat-preview-emoji"
-        src={lineEmojiUrl(part.emoji)}
-        alt=""
-        loading="lazy"
-        draggable={false}
-        referrerPolicy="no-referrer"
-      />
-    : <span key={`t${index}`}>{part.text}</span>)}</>;
-}
-
 // LINE's bundled emoji set is not a Shop product, so it can never show up in
 // the owned catalogue. Keep a local set that works for every account.
 const BASIC_EMOJI_PACK_ID = "__basic__";
@@ -309,13 +291,13 @@ function messageIdAtOrBefore(messageId: string, boundary: string): boolean {
 }
 
 const reactionOptions = [
-  { type: 1, label: "เอาออก" },
-  { type: 2, label: "ถูกใจ" },
-  { type: 3, label: "รัก" },
-  { type: 4, label: "สนุก" },
-  { type: 5, label: "สุดยอด" },
-  { type: 6, label: "เศร้า" },
-  { type: 7, label: "OMG" },
+  { type: 1, emoji: "", label: "เอาออก" },
+  { type: 2, emoji: "👍", label: "ถูกใจ" },
+  { type: 3, emoji: "❤️", label: "รัก" },
+  { type: 4, emoji: "😂", label: "สนุก" },
+  { type: 5, emoji: "🤩", label: "สุดยอด" },
+  { type: 6, emoji: "😢", label: "เศร้า" },
+  { type: 7, emoji: "😮", label: "OMG" },
 ] as const;
 
 function optimisticReactions(reactions: Message["reactions"], type: number): Message["reactions"] {
@@ -533,7 +515,7 @@ function currentTalkAvatarUrl(item: LiveChatResult): string | undefined {
 function isUnresolvedGroupArchive(chat: Pick<Chat, "kind" | "name" | "historyState" | "avatarUrl">): boolean {
   return chat.kind === "group" && chat.historyState === "unavailable"
     && !chat.avatarUrl
-    && ["LINE Chat", "LINE User", "กลุ่มเก่า (ไม่ทราบชื่อ)"].includes(chat.name.trim());
+    && ["LINE Chat", "LINE User", "กลุ่มเก่า (ไม่ทราบชื่อ)", translateText("en", "กลุ่มเก่า (ไม่ทราบชื่อ)"), translateText("zh-TW", "กลุ่มเก่า (ไม่ทราบชื่อ)")].includes(chat.name.trim());
 }
 
 function isUnresolvedGroupResult(chat: LiveChatResult): boolean {
@@ -849,7 +831,7 @@ function BrowserSite() {
   }, []);
 
   useEffect(() => {
-    document.title = path === "/login" ? "Liney — Login preview" : path === "/chat" ? "Liney — Chat preview" : "Liney — LINE, made for Linux.";
+    document.title = path === "/login" ? "Liney JC — Login preview" : path === "/chat" ? "Liney JC — Chat preview" : "Liney JC — LINE, made for Linux.";
   }, [path]);
 
   const navigate = (nextPath: string) => {
@@ -986,7 +968,7 @@ function MainApp() {
   const [engineVersion, setEngineVersion] = useState("3.3.2");
   const [syncStatus, setSyncStatus] = useState("");
   const [syncProgress, setSyncProgress] = useState<SyncProgressState>({ visible: false, phase: "metadata", done: 0, total: 0, failed: 0 });
-  const [storageMode, setStorageMode] = useState<"wallet" | "encrypted-file" | "session-only">("session-only");
+  const [storageMode, setStorageMode] = useState<"wallet" | "locked" | "session-only">("locked");
   const [settings, setSettings] = useState<AppSettings>(readSettings);
   const [windowActive, setWindowActive] = useState(() =>
     document.visibilityState === "visible" && document.hasFocus()
@@ -1007,6 +989,25 @@ function MainApp() {
   const messageLoadGenerationRef = useRef(new Map<string, number>());
   const imagePreviewInFlightRef = useRef(new Set<string>());
   const activeMessageLoadEpochRef = useRef(0);
+  const [draftRooms,setDraftRooms] = useState(new Set<string>());
+  useEffect(()=>{
+    if (!authenticated || !usesEngineRuntime) return;
+    let active=true;
+    const refresh=()=>void lineyEngine.request<string[]>("drafts.rooms").then(ids=>{
+      if(active) setDraftRooms(new Set(ids));
+    }).catch(()=>{});
+    refresh();
+    const off=lineyEngine.on(event=>{if (event.type==="event.drafts.updated") refresh();});
+    return ()=>{active=false;off();};
+  },[authenticated,usesEngineRuntime]);
+  const [previewRoom,setPreviewRoom] = useState<Chat|null>(null);
+  const autoReadRoom = useRef("");
+  function clearAuthentication() {
+    setAuthenticated(false);
+    setDraftRooms(new Set());
+    setPreviewRoom(null);
+    autoReadRoom.current="";
+  }
   const readMarkedRef = useRef(new Set<string>());
   const sessionReadReadersRef = useRef(new Map<string, Map<string, Set<string>>>());
   const imageGalleryPayloadRef = useRef<ImageGalleryPayload | null>(null);
@@ -1158,6 +1159,7 @@ function MainApp() {
     const chat = [...(liveChatsRef.current ?? []), ...(liveFriendsRef.current ?? [])].find((item) => item.id === chatId);
     setSection(chat?.kind === "openchat" ? "openchat" : "messages");
     setListFilter("all");
+    autoReadRoom.current=chatId;
     setActiveChatId(chatId);
     setMobileConversationOpen(true);
     setNotificationJump({ chatId, messageId, nonce: Date.now() });
@@ -1234,7 +1236,7 @@ function MainApp() {
         authenticated?: boolean;
         features?: string[];
         clientIdentity?: ClientIdentityResult;
-        storage?: { mode?: "wallet" | "encrypted-file" | "session-only" };
+        storage?: { mode?: "wallet" | "locked" | "session-only" };
         call?: {
           enabled?: boolean;
           incomingAnswer?: boolean;
@@ -1253,7 +1255,7 @@ function MainApp() {
       setCallReason(String(caps?.call?.reason ?? ""));
       if (
         caps?.storage?.mode === "wallet"
-        || caps?.storage?.mode === "encrypted-file"
+        || caps?.storage?.mode === "locked"
         || caps?.storage?.mode === "session-only"
       ) setStorageMode(caps.storage.mode);
       setEngineState("ready");
@@ -1269,7 +1271,7 @@ function MainApp() {
         scheduleLiveRefresh();
       } else {
         authenticatedRef.current = false;
-        setAuthenticated(false);
+        clearAuthentication();
         setAuthOpen(true);
         officialAccountChatsRef.current = null;
         officialAccountsLoadedRef.current = false;
@@ -1313,8 +1315,11 @@ function MainApp() {
       }
       if (event.type === "auth.persistence") {
         const mode = String(event.mode ?? "");
-        if (mode === "wallet" || mode === "encrypted-file" || mode === "session-only") {
+        if (mode === "wallet" || mode === "locked" || mode === "session-only") {
           setStorageMode(mode);
+          if (mode === "locked" && authenticatedRef.current) {
+            window.alert(translateText(settingsRef.current.language, "บันทึกเซสชันไม่ได้ โปรดตรวจสอบพวงกุญแจและพื้นที่ดิสก์"));
+          }
         }
       }
       if (event.type === "event.chats.updated" && authenticatedRef.current && Array.isArray(event.chats)) {
@@ -1365,7 +1370,7 @@ function MainApp() {
           setActiveChatId((current) => next.some((chat) => chat.id === current)
             || Boolean(liveFriendsRef.current?.some((chat) => chat.id === current))
             ? current
-            : (next.find(hasReadableChatHistory)?.id ?? ""));
+            : "");
         }
       }
       if (event.type === "sync.start") {
@@ -1450,7 +1455,7 @@ function MainApp() {
         setAuthOpen(false);
         if (
           event.storage === "wallet"
-          || event.storage === "encrypted-file"
+          || event.storage === "locked"
           || event.storage === "session-only"
         ) setStorageMode(event.storage);
         if (event.clientIdentity && typeof event.clientIdentity === "object") setClientIdentity(event.clientIdentity as ClientIdentityResult);
@@ -1486,7 +1491,7 @@ function MainApp() {
       if (event.type === "auth.restore_retry") {
         authenticatedRef.current = false;
         setAuthBusy(false);
-        setAuthenticated(false);
+        clearAuthentication();
         setAuthOpen(true);
         setQrUrl("");
         setPin("");
@@ -1501,7 +1506,7 @@ function MainApp() {
       if (event.type === "auth.restore_failed") {
         authenticatedRef.current = false;
         setAuthBusy(false);
-        setAuthenticated(false);
+        clearAuthentication();
         setAuthOpen(true);
         // A revoked session cannot continue a keychain import; show the login
         // form instead of leaving the import panel on screen.
@@ -1523,7 +1528,7 @@ function MainApp() {
       if (event.type === "auth.logged_out") {
         authenticatedRef.current = false;
         setAuthBusy(false);
-        setAuthenticated(false);
+        clearAuthentication();
         liveChatsLoadGenerationRef.current += 1;
         liveFriendsLoadGenerationRef.current += 1;
         liveChatsRef.current = null;
@@ -1650,16 +1655,28 @@ function MainApp() {
           setCallHistory((current) => current?.filter((item) => item.id !== messageId) ?? current);
         }
       }
+      if(event.type==="event.history.capacity"){
+        setAuthError(translateText(settingsRef.current.language,"บางไฟล์บันทึกไม่ได้ โปรดตรวจพื้นที่และขนาดไฟล์"));
+      }
       if (event.type === "event.message.unsent") {
         const chatId = String(event.chatId ?? "").trim();
         const messageId = String(event.messageId ?? "").trim();
         if (chatId && messageId) {
+          const previous=messageMapRef.current[chatId]?.find(m=>m.id===messageId);
+          if(previous?.image)setImageViewerSrc(src=>src===previous.image?null:src);
+          if(imageGalleryPayloadRef.current?.chatId===chatId&&imageGalleryPayloadRef.current.items.some(m=>m.id===messageId)){
+            imageGalleryPayloadRef.current=null;
+            void WebviewWindow.getByLabel("image-viewer").then(win=>win?.close()).catch(()=>{});
+          }
+          setReplyTarget(old=>old?.id===messageId?null:old);
+          setForwardTarget(old=>old?.message.id===messageId?null:old);
+          setLiveChats(old=>old?.map(c=>c.id===chatId&&(!previous||c.lastMessageTime===previous.createdTime)?{...c,subtitle:translateText(settingsRef.current.language,"ยกเลิกข้อความแล้ว"),previewEmoji:undefined}:c)??null);
           setMessageMap((current) => ({
             ...current,
             [chatId]: (current[chatId] ?? []).map((item) => item.id === messageId ? {
               ...item,
               text: "ยกเลิกข้อความแล้ว",
-              image: undefined,
+              image: undefined,rich:undefined,filename:undefined,contentType:0,raw:undefined,forwarded:undefined,
               stickerUrl: undefined,
               flex: undefined,
               postNotification: undefined,
@@ -1669,7 +1686,7 @@ function MainApp() {
               call: undefined,
               unsent: true,
               status: "sent",
-            } : item),
+            } : item.replyTo?.id===messageId?{...item,replyTo:undefined,replyToId:undefined}:item),
           }));
           setCallHistory((current) => current?.filter((item) => item.id !== messageId) ?? current);
         }
@@ -1911,7 +1928,8 @@ function MainApp() {
               void notifyDesktop(
                 notificationSenderName(raw, knownChat),
                 settingsRef.current.notificationPreview
-                  ? translateDisplayText(settingsRef.current.language, raw.text || "มีสื่อใหม่")
+                  ? contentType === 18 ? translateChatEvent(settingsRef.current.language, raw.text || "กิจกรรมในแชต")
+                    : !contentType && raw.text ? raw.text : translateDisplayText(settingsRef.current.language, raw.text || "มีสื่อใหม่")
                   : translateText(settingsRef.current.language, "มีข้อความใหม่"),
                 settingsRef.current.desktopNotifications,
                 settingsRef.current.notificationSound,
@@ -2150,7 +2168,7 @@ function MainApp() {
           : chat.name;
         return {
           ...chat,
-          name: resolvedName,
+          name: isUnresolvedGroupArchive(chat) ? translateText(settings.language, "กลุ่มเก่า (ไม่ทราบชื่อ)") : resolvedName,
           avatarUrl: chat.kind === "dm" ? currentTalkAvatarUrl(chat) : chat.avatarUrl,
           ...(favorite ? { isFavorite: true, favoriteTime: favorite.favoriteTime } : {}),
           ...(officialAccountChatIds.has(chat.id) ? { isOfficialAccount: true } : {}),
@@ -2163,7 +2181,7 @@ function MainApp() {
         if ((a.lastMessageTime ?? 0) !== (b.lastMessageTime ?? 0)) return (b.lastMessageTime ?? 0) - (a.lastMessageTime ?? 0);
         return (b.favoriteTimestamp ?? 0) - (a.favoriteTimestamp ?? 0);
       });
-  }, [liveChats, allFriends, favoriteFriendMap, localPins, officialAccountChatIds, officialAccountNameById, settings.openchat, settings.hideEmptyChats, usesEngineRuntime, activeChatId]);
+  }, [settings.language, liveChats, allFriends, favoriteFriendMap, localPins, officialAccountChatIds, officialAccountNameById, settings.openchat, settings.hideEmptyChats, usesEngineRuntime, activeChatId]);
   const totalUnread = useMemo(
     () => allChats.reduce((sum, chat) => sum + Math.max(0, chat.unread ?? 0), 0),
     [allChats],
@@ -2297,15 +2315,15 @@ function MainApp() {
 
   const placeholderChat: Chat = {
     id: "__liney__",
-    name: syncStatus ? "กำลังซิงก์ข้อมูล LINE" : authenticated ? "เลือกแชตเพื่อเริ่มใช้งาน" : "เชื่อมบัญชี LINE",
-    subtitle: syncStatus || (authenticated ? "แชตและ OpenChat ของคุณจะอยู่ด้านซ้าย" : "กดโลโก้ L เพื่อเข้าสู่ระบบด้วย QR"),
+    name: translateDisplayText(settings.language, syncStatus ? "กำลังซิงก์ข้อมูล LINE" : authenticated ? "เลือกแชตเพื่อเริ่มใช้งาน" : "เชื่อมบัญชี LINE"),
+    subtitle: translateDisplayText(settings.language, syncStatus || (authenticated ? "แชตและ OpenChat ของคุณจะอยู่ด้านซ้าย" : "กดโลโก้ L เพื่อเข้าสู่ระบบด้วย QR")),
     time: "",
     kind: "dm",
     avatar: "L",
     accent: "#22c55e",
   };
   const activePool = [...allChats, ...allFriends, ...callChats, ...(officialAccountChats ?? [])];
-  const activeChat = activePool.find((chat) => chat.id === activeChatId) ?? visibleChats[0] ?? activePool[0] ?? placeholderChat;
+  const activeChat = activePool.find((chat) => chat.id === activeChatId) ?? (usesEngineRuntime ? placeholderChat : visibleChats[0] ?? activePool[0] ?? placeholderChat);
   const profileIsFriend = profileTarget ? (liveFriends ?? []).some((friend) => friend.id === profileTarget.mid) : false;
   const profileCanCall = Boolean(
     profileTarget
@@ -2384,6 +2402,7 @@ function MainApp() {
   }, [authenticated, activeChat.id, activeChat.lastMessageTime, messageRefreshNonce, usesEngineRuntime]);
 
   async function markChatReadAtBottom(chat: Chat, lastMessageId?: string, lastMessageTime?: number) {
+    if (autoReadRoom.current !== chat.id || previewRoom || !settings.markReadOnBottom) return;
     const unread = chat.unread ?? 0;
     if (!authenticated || !windowActive || !unread || chat.id === "__liney__") return;
     const readKey = `${chat.id}:${lastMessageId || unread}`;
@@ -2583,7 +2602,7 @@ function MainApp() {
         if (!isCurrentLoad()) return;
         const sorted = [...list]
           .sort((a, b) => Number(a.createdTime) - Number(b.createdTime))
-          .filter((item) => item.text || Number(item.contentType ?? 0) > 0);
+          .filter((item) => item.unsent || item.text || Number(item.contentType ?? 0) > 0);
         forcedHistoryRefreshRef.current.delete(chat.id);
         if (sorted.length && officialAccountChatsRef.current?.some((item) => item.id === chat.id)) {
           // Directory OAs had no chats row, so refresh their preview/time now
@@ -2694,7 +2713,8 @@ function MainApp() {
           // cannot make an image blank while media.preview runs again.
           const mapped = baseMapped.map((item) => {
             const previous = previousById.get(item.id);
-            const keepImage = Boolean(previous?.image)
+            if(previous?.unsent)return previous;
+            const keepImage = !item.unsent && Boolean(previous?.image)
               && (chat.kind !== "openchat" || settingsRef.current.autoMedia);
             const readCount = Math.max(item.readCount ?? 0, previous?.readCount ?? 0);
             const readState = readCount > 0 || previous?.readByPeer ? { readByPeer: true, readCount } : {};
@@ -2758,7 +2778,7 @@ function MainApp() {
         return {
           ...current,
           [chatId]: (current[chatId] ?? []).map((item) =>
-            item.id === messageId ? { ...item, image: preview.dataUrl, text: undefined } : item
+            item.id === messageId && !item.unsent ? { ...item, image: preview.dataUrl, text: undefined } : item
           ),
         };
       });
@@ -2845,7 +2865,7 @@ function MainApp() {
     }, 30_000);
     const sorted = [...(Array.isArray(page?.messages) ? page.messages : [])]
       .sort((left, right) => Number(left.createdTime ?? 0) - Number(right.createdTime ?? 0))
-      .filter((item) => item.text || Number(item.contentType ?? 0) > 0);
+      .filter((item) => item.unsent || item.text || Number(item.contentType ?? 0) > 0);
     const mapped = sorted.map((item) => mapLiveMessageResult(item, chat.kind, settingsRef.current.autoMedia));
     let added = 0;
 
@@ -2916,7 +2936,7 @@ function MainApp() {
     setActiveChatId((current) => mapped.some((chat) => chat.id === current)
       || Boolean(liveFriendsRef.current?.some((chat) => chat.id === current))
       ? current
-      : (mapped.find(hasReadableChatHistory)?.id ?? ""));
+      : "");
     if (!talkSucceeded && !squareSucceeded) {
       const lang = settingsRef.current.language;
       const reason = talkResult.status === "rejected" ? String(talkResult.reason) : translateText(lang, "ผลลัพธ์จาก LINE ไม่ถูกต้อง");
@@ -3023,6 +3043,7 @@ function MainApp() {
   }
 
   function selectChat(chatId: string) {
+    autoReadRoom.current = chatId;
     const chat = [...(liveChats ?? []), ...(liveFriends ?? []), ...callChats, ...(officialAccountChats ?? [])].find((item) => item.id === chatId);
     setReplyTarget(null);
     setActiveChatId(chatId);
@@ -3052,6 +3073,7 @@ function MainApp() {
     setListFilter("all");
     setQuery("");
     setReplyTarget(null);
+    autoReadRoom.current=friend.id;
     setActiveChatId(friend.id);
     setMobileConversationOpen(true);
     setNewChatOpen(false);
@@ -3707,8 +3729,11 @@ function MainApp() {
   }
 
   async function logout() {
+    if (!window.confirm(translateText(settingsRef.current.language, "ออกจากระบบและลบคีย์บนเครื่องนี้หรือไม่? ประวัติแชตยังอยู่"))) return;
     try {
-      await lineyEngine.request("auth.logout", {}, 15_000);
+      await lineyEngine.request("auth.logout", {}, 30_000);
+    } catch {
+      window.alert(translateText(settingsRef.current.language, "ล้างข้อมูลไม่ครบ โปรดตรวจสอบพวงกุญแจและสิทธิ์ไฟล์"));
     } finally {
       liveChatsLoadGenerationRef.current += 1;
       liveFriendsLoadGenerationRef.current += 1;
@@ -3716,7 +3741,7 @@ function MainApp() {
       liveFriendsRef.current = null;
       authenticatedRef.current = false;
       liveChatEventGenerationRef.current.clear();
-      setAuthenticated(false);
+      clearAuthentication();
       setLiveChats([]);
       setProfile(null);
       setMessageMap({});
@@ -3943,14 +3968,19 @@ function MainApp() {
   }
 
   async function clearLocalHistory() {
-    if (typeof window !== "undefined" && !window.confirm(translateText(settingsRef.current.language, "ล้างประวัติข้อความและ media cache ในเครื่องนี้หรือไม่?"))) return;
+    if (typeof window !== "undefined" && !window.confirm(translateText(settingsRef.current.language, "ล้างประวัติของบัญชีนี้ ข้อความที่รอส่ง และแคชสื่อหรือไม่? ข้อความบน LINE จะยังอยู่"))) return;
     try {
-      await lineyEngine.request("history.clear", {}, 20_000);
+      await lineyEngine.request("history.clear", {}, 120_000);
       setMessageMap({});
+      setCallHistory([]);
       setMediaProgress({});
-      setAuthError("");
-    } catch (error) {
-      setAuthError(error instanceof Error ? error.message : String(error));
+      setReplyTarget(null);
+      const cleared = liveChatsRef.current?.map(chat => ({...chat, subtitle: "", unread: 0, previewEmoji: undefined})) ?? null;
+      liveChatsRef.current = cleared;
+      setLiveChats(cleared);
+      window.alert(translateText(settingsRef.current.language, "ล้างประวัติในเครื่องแล้ว"));
+    } catch {
+      window.alert(translateText(settingsRef.current.language, "ล้างข้อมูลไม่ครบ โปรดตรวจสอบพวงกุญแจและสิทธิ์ไฟล์"));
     }
   }
 
@@ -4011,7 +4041,7 @@ function MainApp() {
       dropFriendLocally(target.id);
       setAuthError("");
     } catch (error) {
-      window.alert(`${translateText(settingsRef.current.language, "ซ่อนเพื่อนไม่สำเร็จ")}\n\n${formatSendError(error)}`);
+      window.alert(`${translateText(settingsRef.current.language, "ซ่อนเพื่อนไม่สำเร็จ")}\n\n${translateDisplayText(settingsRef.current.language, formatSendError(error))}`);
     }
   }
 
@@ -4028,7 +4058,7 @@ function MainApp() {
       dropFriendLocally(target.id);
       setAuthError("");
     } catch (error) {
-      window.alert(`${translateText(settingsRef.current.language, "ลบเพื่อนไม่สำเร็จ")}\n\n${ipcErrorMessage(error)}`);
+      window.alert(`${translateText(settingsRef.current.language, "ลบเพื่อนไม่สำเร็จ")}\n\n${translateDisplayText(settingsRef.current.language, ipcErrorMessage(error))}`);
     }
   }
 
@@ -4038,7 +4068,7 @@ function MainApp() {
       await lineyEngine.request(blocked ? "friend.block" : "friend.unblock", { mid: target.id }, 30_000);
       setAuthError("");
     } catch (error) {
-      window.alert(`${translateText(settingsRef.current.language, blocked ? "บล็อกไม่สำเร็จ" : "เลิกบล็อกไม่สำเร็จ")}\n\n${ipcErrorMessage(error)}`);
+      window.alert(`${translateText(settingsRef.current.language, blocked ? "บล็อกไม่สำเร็จ" : "เลิกบล็อกไม่สำเร็จ")}\n\n${translateDisplayText(settingsRef.current.language, ipcErrorMessage(error))}`);
     }
   }
 
@@ -4054,7 +4084,10 @@ function MainApp() {
     );
     if (!window.confirm(prompt)) return;
     try {
+      const retained=await lineyEngine.request<number>("localhistory.roomCount",{chatId:target.id}).catch(()=>0);
+      const clear=retained>0&&window.confirm(translateText(settingsRef.current.language,"ลบประวัติในเครื่อง")+ " ("+retained+") ?");
       await lineyEngine.request("group.leave", { chatId: target.id, kind: openchat ? "openchat" : "talk" }, 30_000);
+      if(clear)await lineyEngine.request("localhistory.clear",{chatId:target.id,confirm:true}).catch(()=>window.alert(translateText(settingsRef.current.language,"กรุณารีเฟรชเพื่อตรวจสอบ")));
       setLiveChats((current) => (current ?? []).filter((chat) => chat.id !== target.id));
       setActiveChatId((current) => current === target.id ? "" : current);
       setManagedChat(null);
@@ -4067,7 +4100,7 @@ function MainApp() {
       window.alert(`${translateText(
         settingsRef.current.language,
         openchat ? "ออกจากห้อง OpenChat ไม่สำเร็จ" : "ออกจากกลุ่มไม่สำเร็จ",
-      )}\n\n${message}`);
+      )}\n\n${translateDisplayText(settingsRef.current.language, message)}`);
     }
   }
 
@@ -4110,7 +4143,7 @@ function MainApp() {
       ? loadedImages.slice(windowStart, windowStart + 30)
       : [{ id: message.id, src: dataUrl }]).map((item) => ({ ...item, full: false }));
     const payload: ImageGalleryPayload = {
-      title: translateDisplayText(settingsRef.current.language, activeChat.name || "รูปภาพ"),
+      title: activeChat.name || translateText(settingsRef.current.language, "รูปภาพ"),
       index: Math.max(0, items.findIndex((item) => item.id === message.id)),
       loop: settingsRef.current.loopImageGallery,
       token: crypto.randomUUID(),
@@ -4132,7 +4165,7 @@ function MainApp() {
         } else {
           const viewer = new WebviewWindow("image-viewer", {
             url: "/?liney-view=image-viewer",
-            title: `Liney · ${payload.title}`,
+            title: `Liney JC · ${payload.title}`,
             width: 1120,
             height: 780,
             minWidth: 680,
@@ -4238,8 +4271,20 @@ function MainApp() {
   return (
     <LanguageProvider language={settings.language}>
       <div className={`app-shell ${mobileConversationOpen ? "mobile-conversation-open" : ""}`}>
+      <HistoryLock/>
       <NavRail section={section} onSection={(next) => { setSection(next); setListFilter("all"); setMobileConversationOpen(false); setReplyTarget(null); }} onNotifications={() => { setSection("messages"); setListFilter("unread"); setMobileConversationOpen(false); setReplyTarget(null); }} onSettings={() => { setSettingsInitialTab("ทั่วไป"); setSettingsOpen(true); }} onProfile={() => setAuthOpen(true)} authenticated={authenticated} openchatEnabled={settings.openchat} unreadCount={totalUnread} />
+      {authenticated && previewRoom && <RoomPreview key={previewRoom.id} name={previewRoom.name} chatId={previewRoom.id}
+        onClose={()=>setPreviewRoom(null)} onRead={time=>{
+          localReadThroughTimeRef.current.set(previewRoom.id,time);
+          setLiveChats(current=>{
+            const next=current?.map(chat=>chat.id===previewRoom.id && (chat.lastMessageTime??0)<=time ? {...chat,unread:undefined} : chat)??current;
+            liveChatsRef.current=next;
+            return next;
+          });
+        }}/>}
       <ChatList
+        draftRooms={draftRooms}
+        onPreview={authenticated && usesEngineRuntime ? chat=>{autoReadRoom.current="";setPreviewRoom(chat);} : undefined}
         section={section}
         chats={visibleChats}
         activeId={activeChat.id}
@@ -4266,7 +4311,16 @@ function MainApp() {
         markAllReadProgress={markAllReadProgress}
         onMarkAllRead={markAllUnreadChats}
       />
-      <TimelineConversation
+      {authenticated && activeChat.id === "__liney__" && !mobileConversationOpen ? (
+        <section className="conversation-panel peek-welcome">
+          <div className="conversation-empty-state">
+            <div className="empty-logo"><img src="/liney-logo.png" alt="" /></div>
+            <h3>{activeChat.name}</h3>
+            <p><Eye size={18} aria-hidden />{translateText(settings.language, "กดรูปตาเพื่อดูและคัดลอกโดยไม่ส่งสถานะอ่าน")}</p>
+            <p><span aria-hidden />{translateText(settings.language, "จุดสีเขียวหมายถึงมีแบบร่างรอตรวจ")}</p>
+          </div>
+        </section>
+      ) : <TimelineConversation
         chat={activeChat}
         transportState={transportState}
         transportVisible={authenticated && usesEngineRuntime}
@@ -4330,7 +4384,7 @@ function MainApp() {
         onLoadOlder={(before) => loadOlderTimelineMessages(activeChat, before)}
         jumpToMessageId={notificationJump?.chatId === activeChat.id ? notificationJump.messageId : undefined}
         jumpNonce={notificationJump?.chatId === activeChat.id ? notificationJump.nonce : 0}
-      />
+      />}
       <EnginePill state={engineState} version={engineVersion} authenticated={authenticated} syncStatus={syncStatus} onClick={() => setAuthOpen(true)} />
 
       <AnimatePresence>
@@ -4426,7 +4480,7 @@ function DetachedImageViewer() {
         galleryTokenRef.current = token;
         fullRequestsRef.current.clear();
         setIndex(Math.min(Math.max(0, payload.index ?? 0), payload.items.length - 1));
-        document.title = `Liney · ${payload.title || t("รูปภาพ")}`;
+        document.title = `Liney JC · ${payload.title || t("รูปภาพ")}`;
       }
       setGallery(payload);
     }).then((fn) => {
@@ -4655,7 +4709,7 @@ function NavRail({ section, onSection, onNotifications, onSettings, onProfile, a
   const { t } = useAppTranslation();
   return (
     <aside className="nav-rail" aria-label={t("เมนูหลัก Liney")}>
-      <button className={`brand-orb ${authenticated ? "connected" : ""}`} aria-label="Liney account" onClick={onProfile}>
+      <button className={`brand-orb ${authenticated ? "connected" : ""}`} aria-label="Liney JC account" onClick={onProfile}>
         <img className="brand-logo-mark" src="/liney-logo.png" alt="" />
         {authenticated ? <span className="brand-connected-dot" /> : null}
       </button>
@@ -4693,6 +4747,8 @@ function NavRail({ section, onSection, onNotifications, onSettings, onProfile, a
 }
 
 function ChatList({
+  draftRooms,
+  onPreview,
   section,
   chats,
   activeId,
@@ -4719,6 +4775,8 @@ function ChatList({
   markAllReadProgress,
   onMarkAllRead,
 }: {
+  draftRooms: Set<string>;
+  onPreview?: (chat: Chat)=>void;
   section: Section;
   chats: Chat[];
   activeId: string;
@@ -4745,7 +4803,7 @@ function ChatList({
   markAllReadProgress: { done: number; total: number } | null;
   onMarkAllRead: () => Promise<{ total: number; marked: number; failed: number }>;
 }) {
-  const { t, td } = useAppTranslation();
+  const { t, td, language } = useAppTranslation();
   const [contextMenu, setContextMenu] = useState<{ chat: Chat; x: number; y: number } | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const [mergeDialogChat, setMergeDialogChat] = useState<Chat | null>(null);
@@ -4926,12 +4984,15 @@ function ChatList({
         <div className="chat-items-virtual" style={{ height: chatListVirtualizer.getTotalSize() }}>
         {chatListVirtualizer.getVirtualItems().map((virtualItem) => {
           const chat = visibleChats[virtualItem.index];
-          return <button
+          const hasDraft = draftRooms.has(chat.id);
+          const peekLabel = t("ดูโดยไม่ส่งสถานะอ่าน") + (hasDraft ? " · "+t("แบบร่าง · ยังไม่ส่ง") : "");
+          return <div className="peek-row"
             key={virtualItem.key}
             data-index={virtualItem.index}
             ref={chatListVirtualizer.measureElement}
             style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualItem.start}px)` }}
-            className={`chat-item ${activeId === chat.id ? "selected" : ""}`}
+          >
+          <button className={`chat-item ${activeId === chat.id ? "selected" : ""}`}
             onClick={() => onSelect(chat.id)}
             onContextMenu={(event) => {
               if (section === "calls") return;
@@ -4952,11 +5013,14 @@ function ChatList({
                 </span>
               </span>
               <span className="chat-preview-line">
-                <span className="chat-preview">{chat.previewEmoji?.length ? <ChatPreviewEmoji text={chat.subtitle} emoji={chat.previewEmoji} /> : td(chat.subtitle)}</span>
+                <span className="chat-preview">{chat.previewEmoji?.length ? <ChatPreviewEmoji text={chat.subtitle} emoji={chat.previewEmoji} /> : translateChatEvent(language, chat.subtitle)}</span>
                 {chat.unread ? <span className="unread-badge">{chat.unread > 99 ? "99+" : chat.unread}</span> : null}
               </span>
             </span>
-          </button>;
+          </button>
+          {onPreview && section !== "calls" && <button className="peek-open" data-draft={hasDraft} title={peekLabel}
+            aria-label={peekLabel+" · "+chat.name} onClick={()=>onPreview(chat)}><Eye size={17}/></button>}
+          </div>;
         })}
         </div>
         {visibleChats.length === 0 && <div className="empty-list">{t("ไม่พบรายการ")}</div>}
@@ -5224,85 +5288,9 @@ function OfficialMessageFallback({ message, chat, onOpenOfficialMessage }: { mes
   return <button className="official-message-link" type="button" title={t("เปิดข้อความนี้ใน LINE ทางการ")} onClick={() => onOpenOfficialMessage(message)}>{t("เปิดข้อความใน LINE ทางการ")}</button>;
 }
 
-function stickerCandidateUrls(src: string): string[] {
-  try {
-    const url = new URL(src);
-    const match = url.pathname.match(/^(.*\/sticker\/[^/]+)\/(android|ios|iPhone|ANDROID)\/(sticker(?:_animation)?(?:@2x)?\.png)$/i);
-    if (!match) return [src];
-    const base = `${url.origin}${match[1]}`;
-    const preferred = match[3].includes("sticker_animation") ? "sticker_animation.png" : "sticker.png";
-    const alternate = preferred === "sticker.png" ? "sticker_animation.png" : "sticker.png";
-    return [...new Set([
-      `android/${preferred}`,
-      `ANDROID/${preferred}`,
-      `iPhone/${preferred.replace(".png", "@2x.png")}`,
-      `android/${alternate}`,
-      `ANDROID/${alternate}`,
-      `iPhone/${alternate.replace(".png", "@2x.png")}`,
-    ].map((asset) => `${base}/${asset}`))];
-  } catch {
-    return [src];
-  }
-}
-
 function stickerPackCoverCandidates(packageId: string): string[] {
   const base = `https://stickershop.line-scdn.net/stickershop/v1/product/${encodeURIComponent(packageId)}`;
   return [`${base}/android/main.png`, `${base}/ANDROID/main.png`, `${base}/android/tab_on.png`];
-}
-
-function isArrangedStickerUrl(src: string): boolean {
-  try {
-    return /\/sticker\/651698630\//.test(new URL(src).pathname);
-  } catch {
-    return false;
-  }
-}
-
-function StickerImage({
-  src,
-  className = "message-sticker",
-  fallback,
-}: {
-  src: string;
-  className?: string;
-  fallback?: React.ReactNode;
-}) {
-  const { t } = useAppTranslation();
-  const candidates = useMemo(() => stickerCandidateUrls(src), [src]);
-  const [candidateIndex, setCandidateIndex] = useState(0);
-  const [failed, setFailed] = useState(false);
-  const imageSrc = candidates[candidateIndex] ?? src;
-
-  if (isArrangedStickerUrl(src)) {
-    return (
-      <div className="sticker-unavailable" role="img" aria-label={t("สติกเกอร์จัดวางจาก LINE")}>
-        <TriangleAlert size={18} />
-        <div>
-          <strong>{t("สติกเกอร์จัดวางจาก LINE")}</strong>
-          <span>{t("LINE ไม่ได้ส่งภาพที่ประกอบจริงมาให้ไคลเอนต์นี้")}</span>
-        </div>
-      </div>
-    );
-  }
-
-  if (failed) return fallback ?? <div className="bubble">{t("สติกเกอร์")}</div>;
-  return (
-    <img
-      className={className}
-      src={imageSrc}
-      alt={t("สติกเกอร์")}
-      loading="lazy"
-      decoding="async"
-      referrerPolicy="no-referrer"
-      onError={() => {
-        if (candidateIndex + 1 < candidates.length) {
-          setCandidateIndex((current) => current + 1);
-        } else {
-          setFailed(true);
-        }
-      }}
-    />
-  );
 }
 
 function StickerPackCover({ packageId, fallback }: { packageId: string; fallback: React.ReactNode }) {
@@ -5469,6 +5457,8 @@ function Conversation({
   const consumedJumpNonceRef = useRef(0);
   const jumpHighlightTimerRef = useRef<number | null>(null);
   const unreadDividerRef = useRef<HTMLDivElement>(null);
+  const browsingHistory = useRef(false);
+  useEffect(()=>{browsingHistory.current=false;},[chat.id]);
   const onReadLatestRef = useRef(onReadLatest);
   const stickToBottomRef = useRef(true);
   const programmaticScrollRef = useRef(false);
@@ -6028,8 +6018,13 @@ function Conversation({
       setMessageMenuId(null);
       setReactionMenuId(null);
     };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") closeMenus(); };
     document.addEventListener("pointerdown", closeMenus);
-    return () => document.removeEventListener("pointerdown", closeMenus);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", closeMenus);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [messageMenuId, reactionMenuId]);
 
   useEffect(() => {
@@ -6172,7 +6167,7 @@ function Conversation({
   }, [activeMenuMessageAuthor, activeMenuMessageId, messageMenuId, reactionMenuId]);
 
   useEffect(() => {
-    onReadLatestRef.current = onReadLatest;
+    onReadLatestRef.current = (...args) => {if(!browsingHistory.current)onReadLatest(...args);};
   }, [onReadLatest]);
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
@@ -6354,7 +6349,7 @@ function Conversation({
   // to scroll (for example when the newest message already fits the viewport).
   // Mark read once per opened room, after the newest message id is known.
   useEffect(() => {
-    if (openedChatRef.current === chat.id) return;
+    if (!markReadOnBottom || openedChatRef.current === chat.id) return;
     if (!windowActive || (chat.unread ?? 0) <= 0) return;
     if (!lastMessageId || !/^\d+$/.test(lastMessageId)) return;
     openedChatRef.current = chat.id;
@@ -6362,8 +6357,9 @@ function Conversation({
       onReadLatestRef.current(lastMessageId, lastMessageTime);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [chat.id, chat.unread, lastMessageId, lastMessageTime, windowActive]);
+  }, [chat.id, chat.unread, lastMessageId, lastMessageTime, windowActive, markReadOnBottom]);
 
+  const guardHistory=()=>{browsingHistory.current=true;stickToBottomRef.current=false;};
   const stopFollowingBottom = () => {
     stickToBottomRef.current = false;
     programmaticScrollRef.current = false;
@@ -6410,6 +6406,36 @@ function Conversation({
     }
   };
 
+  function showReactions(id: string) {
+    setMessageMenuPosition({ left: 8, top: 8, ready: false });
+    setMessageMenuId(id);
+    setReactionMenuId(id);
+  }
+
+  function messageActions(message: Message, compact: boolean) {
+    const action = (label: string, Icon: typeof Smile | null, run: () => void, className?: string) => (
+      <button type="button" title={label} aria-label={label} className={className}
+        onClick={() => {
+          setMessageMenuId(null);
+          setReactionMenuId(null);
+          run();
+        }}>
+        {Icon && <Icon size={16} />}{!compact && label}
+      </button>
+    );
+    return <>
+      {!message.unsent && action(t("รีแอคชั่น"), Smile, () => showReactions(message.id))}
+      {!message.unsent && action(t("ตอบกลับ"), Reply, () => {
+        onReply(message);
+        composerRef.current?.focus({ preventScroll: true });
+      }, "reply-action")}
+      {isForwardableMessage(message) && action(t("ส่งต่อ"), Forward, () => onForward(message), "forward-action")}
+      {message.author === "me" && message.status === "sent" && !message.unsent &&
+        action(t("ยกเลิกข้อความ"), Undo2, () => onUnsend(message), "danger-action")}
+      {!compact && action(t("ลบเฉพาะคุณ"), null, () => onDeleteForMe(message), "danger-action")}
+    </>;
+  }
+
   return (
     <main className={`conversation-panel ${dropActive ? "drop-active" : ""}`} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(event) => void onDrop(event)}>
       {dropActive ? <div className="drop-overlay" aria-hidden="true"><span>{t("วางไฟล์เพื่อส่ง")}</span></div> : null}
@@ -6426,7 +6452,7 @@ function Conversation({
               <h2>{chat.name}</h2>
               {chat.kind === "openchat" && <span className="openchat-chip">{t("OpenChat")}</span>}
             </div>
-            <span>{isLikelyBotChat(chat) ? t("บัญชีทางการ") : (chat.detail ?? chat.subtitle)}</span>
+            <span>{isLikelyBotChat(chat) ? t("บัญชีทางการ") : td(chat.detail ?? chat.subtitle)}</span>
             {transportVisible && (
               <span
                 className="liney-transport-indicator"
@@ -6445,6 +6471,7 @@ function Conversation({
           <button className="icon-button" type="button" onClick={() => { setSearchOpen(true); window.requestAnimationFrame(() => searchInputRef.current?.focus()); }} title={t("ค้นหาในแชต")} aria-label={t("ค้นหาในแชต")}><Search size={18} /></button>
           <button className="icon-button call-action" onClick={onCall} title={callAvailable ? t("โทรเสียง") : t("สายเสียงยังไม่พร้อม")} aria-label={t("โทรเสียง")} disabled={!canSend || !callAvailable}><Phone size={18} /></button>
           <button className="icon-button video-action" onClick={onVideoCall} title={experimentalVideo ? t("วิดีโอคอล (ทดลอง)") : t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")} aria-label={experimentalVideo ? t("วิดีโอคอล (ทดลอง)") : t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")} disabled={!experimentalVideo || !callAvailable}><Video size={19} /></button>
+          {chat.id !== "__liney__" && window.lineyDesktop && <ChatHistoryDownload key={chat.id} chat={chat} />}
           {(albumsAvailable || notesAvailable || manageAvailable || (canSend && (chat.kind === "group" || chat.kind === "openchat"))) ? (
             <div className="conversation-more">
               <button className="icon-button more-action" type="button" onClick={() => setHeaderMenuOpen((open) => !open)} aria-label={t("ตัวเลือกเพิ่มเติมของแชต")} aria-haspopup="menu" aria-expanded={headerMenuOpen} title={t("ตัวเลือกเพิ่มเติม")}><Ellipsis size={20} /></button>
@@ -6463,7 +6490,10 @@ function Conversation({
 
       {searchOpen ? (
         <div className="conversation-search" role="search">
-          <Search size={15} />
+          <HistoryButton key={chat.id} room={{chatId:chat.id,ids:(messages??[]).map(m=>m.id),guard:guardHistory,jump:index=>{
+            messageVirtualizer.scrollToIndex(index,{align:"center"});
+            setHighlightedMessageId(messages?.[index]?.id??null);
+          }}}/>
           <input
             ref={searchInputRef}
             value={searchQuery}
@@ -6501,9 +6531,11 @@ function Conversation({
          className={`message-stage ${empty ? "message-stage-empty" : ""}`}
         onScroll={handleMessageScroll}
         onWheel={(event) => {
+          browsingHistory.current=false;
           if (event.deltaY < 0) stopFollowingBottom();
         }}
         onTouchMove={(event) => {
+          browsingHistory.current=false;
           if (event.touches.length > 0) stopFollowingBottom();
         }}
         onPointerDown={(event) => {
@@ -6529,7 +6561,7 @@ function Conversation({
           <div className="conversation-empty-state">
             <div className="empty-logo"><img src="/liney-logo.png" alt="" /></div>
             <h3>{chat.name}</h3>
-            <p>{td(chat.subtitle)}</p>
+            <p>{translateChatEvent(language, chat.subtitle)}</p>
           </div>
         ) : messages === undefined ? (
           <div className="message-loading-state"><LoaderCircle size={22} className="spin" /><span>{t("กำลังโหลดข้อความ…")}</span></div>
@@ -6608,7 +6640,7 @@ function Conversation({
                   ) : historyCandidates ? (
                     <span>{t("ไม่พบประวัติข้อความจาก MID อื่นในเครื่อง")}</span>
                   ) : null}
-                  {historyRecoveryError ? <span role="alert">{historyRecoveryError}</span> : null}
+                  {historyRecoveryError ? <span role="alert">{td(historyRecoveryError)}</span> : null}
                 </>
               ) : null}
             </section>
@@ -6716,7 +6748,7 @@ function Conversation({
                     ) : null}
                     {message.forwarded ? <span className="message-forwarded-label">{t("ส่งต่อ")}</span> : null}
                     {message.unsent ? (
-                      <div className="bubble bubble-unsent"><Undo2 size={14} /><span>{t("ยกเลิกข้อความแล้ว")}</span></div>
+                      message.author==="me"?<div className="bubble bubble-unsent"><Undo2 size={14} /><span>{t("ยกเลิกข้อความแล้ว")}</span></div>:<HistoryInline key={chat.id+message.id} chatId={chat.id} id={message.id} onView={guardHistory}/>
                     ) : (
                       <>
                         {message.rich || message.flex ? (
@@ -6772,7 +6804,7 @@ function Conversation({
                                    onOpenProfile(systemActorMid, message.senderName, message.senderAvatarUrl);
                                  }
                                : undefined}
-                           ><MessageTextWithLinks text={mentions.length || inlineEmoji.length ? message.text! : td(message.text!)} mentions={mentions} emoji={inlineEmoji} onMentionClick={(mid, name) => onOpenProfile(mid, name)} /></div>
+                           ><MessageTextWithLinks text={isSystemEvent ? translateChatEvent(language, message.text!) : message.contentType || message.unsent ? td(message.text!) : message.text!} mentions={mentions} emoji={inlineEmoji} onMentionClick={(mid, name) => onOpenProfile(mid, name)} /></div>
                          ) : null}
                           {showMessageText && message.status !== "sending" ? <LinkPreviewFor text={message.text!} /> : null}
                           {message.contentType === 14 && !message.rich ? (
@@ -6781,13 +6813,13 @@ function Conversation({
                               className={`bubble bubble-file ${fileState?.error ? "has-error" : ""}`}
                               onClick={() => void openFileAttachment(message)}
                               disabled={Boolean(fileState?.busy)}
-                              title={fileState?.error ?? t("เปิดไฟล์ด้วยแอปเริ่มต้น")}
+                              title={fileState?.error ? td(fileState.error) : t("เปิดไฟล์ด้วยแอปเริ่มต้น")}
                             >
                               <Paperclip size={16} />
                               <span className="bubble-file-name">{message.filename || t("ไฟล์แนบ")}</span>
                               <span className="bubble-file-state">
                                 {fileState?.error
-                                  ? fileState.error
+                                  ? td(fileState.error)
                                   : fileState?.busy
                                     ? t("กำลังดาวน์โหลด…")
                                     : attachmentExpired
@@ -6815,8 +6847,9 @@ function Conversation({
                           <OfficialMessageFallback message={message} chat={chat} onOpenOfficialMessage={onOpenOfficialMessage} />
                       </>
                     )}
-                    {message.status !== "sending" ? (
-                      <>
+                    {!isSystemEvent && message.status !== "sending" ? (
+                      <div className="message-tools" role="group" aria-label={t("การกระทำกับข้อความ")}>
+                        {messageActions(message, true)}
                         <button
                           className="message-action-trigger"
                           type="button"
@@ -6836,25 +6869,25 @@ function Conversation({
                         >
                           <Ellipsis size={16} />
                         </button>
-                      </>
+                      </div>
                     ) : null}
                   </div>
                   <div className="message-meta">
                     {message.reaction && <button className="reaction-pill">{message.reaction}</button>}
                     {message.reactions?.map((reaction) => {
-                      const label = reactionOptions.find((option) => option.type === reaction.type)?.label ? t(reactionOptions.find((option) => option.type === reaction.type)!.label) : t("รีแอคชั่น");
+                      const option = reactionOptions.find((item) => item.type === reaction.type);
+                      const label = t(option?.label ?? "รีแอคชั่น");
                       return (
                         <button
                           key={reaction.type}
                           className={`reaction-pill ${reaction.mine ? "active" : ""}`}
                           type="button"
-                          title={t("เปลี่ยนรีแอคชั่น")}
-                          onClick={() => {
-                            setMessageMenuId(message.id);
-                            setReactionMenuId(message.id);
-                          }}
+                          title={`${label} · ${t("เปลี่ยนรีแอคชั่น")}`}
+                          aria-label={`${label} ${reaction.count} · ${t("เปลี่ยนรีแอคชั่น")}`}
+                          aria-pressed={!!reaction.mine}
+                          onClick={() => showReactions(message.id)}
                         >
-                          {label} {reaction.count}
+                          {option?.emoji || label} {reaction.count}
                         </button>
                       );
                     })}
@@ -6877,7 +6910,7 @@ function Conversation({
                           : <button className="message-retry" type="button" onClick={() => onRetry(message.id)}>{t("ลองใหม่")}</button>}
                       </>
                     ) : null}
-                    {message.edited && !message.unsent ? <span className="message-edited">{t("แก้ไขแล้ว")}</span> : null}
+                    {message.edited && !message.unsent ? message.author==="me"?<span className="message-edited">{t("แก้ไขแล้ว")}</span>:<HistoryInline edited chatId={chat.id} id={message.id} onView={guardHistory}/> : null}
                     {message.author === "me" && (message.readByPeer || (message.readCount ?? 0) > 0) ? (
                       <span className="message-read-receipt">
                         {showReadCount && (message.readCount ?? 0) > 1 ? t("อ่านแล้ว {{count}} คน", { count: message.readCount ?? 0 }) : t("อ่านแล้ว")}
@@ -6931,30 +6964,23 @@ function Conversation({
                     key={option.type}
                     type="button"
                     className="reaction-choice"
+                    title={t(option.label)}
+                    aria-label={t(option.label)}
+                    aria-pressed={activeMenuMessage.reactions?.some((item) => item.mine && item.type === option.type) ?? false}
                     onClick={() => {
                       setMessageMenuId(null);
                       setReactionMenuId(null);
                       void onReact(activeMenuMessage, option.type);
                     }}
                   >
-                    {option.label}
+                    {option.emoji || <Undo2 size={16} />}<span>{t(option.label)}</span>
                   </button>
                 ))}
               </div>
               <button className="message-action-back" type="button" onClick={() => setReactionMenuId(null)}>{t("กลับ")}</button>
             </>
           ) : (
-            <>
-              <button type="button" onClick={() => setReactionMenuId(activeMenuMessage.id)}><Smile size={15} />{t("รีแอคชั่น")}</button>
-              <button type="button" onClick={() => { setMessageMenuId(null); onReply(activeMenuMessage); }}><Reply size={15} />{t("ตอบกลับ")}</button>
-              {isForwardableMessage(activeMenuMessage) ? (
-                <button type="button" onClick={() => { setMessageMenuId(null); onForward(activeMenuMessage); }}><Forward size={15} />{t("ส่งต่อ")}</button>
-              ) : null}
-              <button type="button" onClick={() => { setMessageMenuId(null); void onDeleteForMe(activeMenuMessage); }}><Trash size={15} />{t("ลบเฉพาะคุณ")}</button>
-              {activeMenuMessage.author === "me" && activeMenuMessage.status === "sent" ? (
-                <button className="danger-action" type="button" onClick={() => { setMessageMenuId(null); void onUnsend(activeMenuMessage); }}><Undo2 size={15} />{t("ยกเลิกข้อความ")}</button>
-              ) : null}
-            </>
+            messageActions(activeMenuMessage, false)
           )}
         </div>,
         document.body,
@@ -7124,7 +7150,7 @@ function Conversation({
             <div className="sticker-picker-tabs"><button className={pickerTab === "sticker" ? "active" : ""} type="button" onClick={() => setPickerTab("sticker")}>{t("สติกเกอร์")}</button><button className={pickerTab === "emoji" ? "active" : ""} type="button" onClick={() => setPickerTab("emoji")}>LINE Emoji</button></div>
             {stickerPickerLoading ? <div className="sticker-picker-empty">{t("กำลังโหลดคลัง…")}</div> : null}
             {!stickerPickerLoading && pickerTab === "sticker" && stickerPacks.length === 0 ? <div className="sticker-picker-empty">{t("ไม่พบสติกเกอร์ที่บัญชีนี้เป็นเจ้าของ")}</div> : null}
-            {!stickerPickerLoading && pickerTab === "sticker" && selectedStickerPack ? <div className="sticker-chooser"><section className="sticker-pack-page"><div className="sticker-pack-label"><span>{selectedStickerPack[0] === RECENT_STICKER_PACK_ID ? t("ล่าสุด") : t("แพ็ก #{{id}}", { id: selectedStickerPack[0] })}</span><small>{selectedStickerPack[0] === RECENT_STICKER_PACK_ID ? t("{{count}} ตัว", { count: selectedStickerPack[1].length }) : t("{{count}} ตัว · ของคุณ", { count: selectedStickerPack[1].length })}</small></div><div className="sticker-picker-grid">{selectedStickerPack[1].map((sticker) => { const src = `https://stickershop.line-scdn.net/stickershop/v1/sticker/${encodeURIComponent(sticker.stickerId)}/android/${sticker.option === "A" ? "sticker_animation.png" : "sticker.png"}`; const stickerKey = `${sticker.packageId}:${sticker.stickerId}`; return <button key={stickerKey} type="button" className={sentFlashKey === stickerKey ? "sent-flash" : ""} title={t("ส่งสติกเกอร์ของคุณ")} onClick={() => sendFromPicker(stickerKey, () => onSendSticker(sticker), sticker)}><StickerImage src={src} className="sticker-picker-image" fallback={<span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>} /></button>; })}</div></section><div className="sticker-pack-tabs" role="tablist" aria-label={t("แพ็กสติกเกอร์")}>{stickerPacks.map(([packageId, stickers]) => { const first = stickers[0]; const fallback = first ? <StickerImage src={`https://stickershop.line-scdn.net/stickershop/v1/sticker/${encodeURIComponent(first.stickerId)}/android/${first.option === "A" ? "sticker_animation.png" : "sticker.png"}`} className="sticker-pack-tab-image" fallback={<span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>} /> : <span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>; if (packageId === RECENT_STICKER_PACK_ID) return <button key={packageId} className={packageId === selectedStickerPack[0] ? "active" : ""} role="tab" aria-selected={packageId === selectedStickerPack[0]} type="button" title={t("ล่าสุด")} onClick={() => setSelectedStickerPackId(packageId)}><Clock size={18} /></button>; return <button key={packageId} className={packageId === selectedStickerPack[0] ? "active" : ""} role="tab" aria-selected={packageId === selectedStickerPack[0]} type="button" title={`แพ็ก #${packageId}`} onClick={() => setSelectedStickerPackId(packageId)}><StickerPackCover packageId={packageId} fallback={fallback} /></button>; })}</div></div> : null}
+            {!stickerPickerLoading && pickerTab === "sticker" && selectedStickerPack ? <div className="sticker-chooser"><section className="sticker-pack-page"><div className="sticker-pack-label"><span>{selectedStickerPack[0] === RECENT_STICKER_PACK_ID ? t("ล่าสุด") : t("แพ็ก #{{id}}", { id: selectedStickerPack[0] })}</span><small>{selectedStickerPack[0] === RECENT_STICKER_PACK_ID ? t("{{count}} ตัว", { count: selectedStickerPack[1].length }) : t("{{count}} ตัว · ของคุณ", { count: selectedStickerPack[1].length })}</small></div><div className="sticker-picker-grid">{selectedStickerPack[1].map((sticker) => { const src = `https://stickershop.line-scdn.net/stickershop/v1/sticker/${encodeURIComponent(sticker.stickerId)}/android/${sticker.option === "A" ? "sticker_animation.png" : "sticker.png"}`; const stickerKey = `${sticker.packageId}:${sticker.stickerId}`; return <button key={stickerKey} type="button" className={sentFlashKey === stickerKey ? "sent-flash" : ""} title={t("ส่งสติกเกอร์ของคุณ")} onClick={() => sendFromPicker(stickerKey, () => onSendSticker(sticker), sticker)}><StickerImage src={src} className="sticker-picker-image" fallback={<span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>} /></button>; })}</div></section><div className="sticker-pack-tabs" role="tablist" aria-label={t("แพ็กสติกเกอร์")}>{stickerPacks.map(([packageId, stickers]) => { const first = stickers[0]; const fallback = first ? <StickerImage src={`https://stickershop.line-scdn.net/stickershop/v1/sticker/${encodeURIComponent(first.stickerId)}/android/${first.option === "A" ? "sticker_animation.png" : "sticker.png"}`} className="sticker-pack-tab-image" fallback={<span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>} /> : <span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>; if (packageId === RECENT_STICKER_PACK_ID) return <button key={packageId} className={packageId === selectedStickerPack[0] ? "active" : ""} role="tab" aria-selected={packageId === selectedStickerPack[0]} type="button" title={t("ล่าสุด")} onClick={() => setSelectedStickerPackId(packageId)}><Clock size={18} /></button>; return <button key={packageId} className={packageId === selectedStickerPack[0] ? "active" : ""} role="tab" aria-selected={packageId === selectedStickerPack[0]} type="button" title={t("แพ็ก #{{id}}", { id: packageId })} onClick={() => setSelectedStickerPackId(packageId)}><StickerPackCover packageId={packageId} fallback={fallback} /></button>; })}</div></div> : null}
             {!stickerPickerLoading && pickerTab === "emoji" ? <div className="sticker-chooser">
               <section className="sticker-pack-page">
                 {activeEmojiPackId === BASIC_EMOJI_PACK_ID || !selectedEmojiPack ? <>
@@ -7132,7 +7158,7 @@ function Conversation({
                   <div className="sticker-picker-grid emoji-picker-grid basic-emoji-grid">{BASIC_EMOJI.map((emoji) => <button key={emoji} type="button" title={t("แทรก emoji")} onClick={() => onInsertText(emoji)}><span className="basic-emoji-glyph">{emoji}</span></button>)}</div>
                 </> : <>
                   <div className="sticker-pack-label"><span>LINE Emoji #{selectedEmojiPack[0]}</span><small>{selectedEmojiPack[1].some((item) => item.owned) ? t("ของคุณ") : t("พบในแชต")}</small></div>
-                  <div className="sticker-picker-grid emoji-picker-grid">{selectedEmojiPack[1].map((item) => { const src = lineEmojiUrl(item); return <button key={`${item.productId}:${item.sticonId}`} type="button" className={sentFlashKey === `e:${item.productId}:${item.sticonId}` ? "sent-flash" : ""} title={`ส่ง LINE Emoji · ${item.owned ? t("ของคุณ") : t("พบในแชต")}`} onClick={() => sendFromPicker(`e:${item.productId}:${item.sticonId}`, () => onSendEmoji(item))}><img src={src} alt="LINE Emoji" loading="lazy" referrerPolicy="no-referrer" /></button>; })}</div>
+                  <div className="sticker-picker-grid emoji-picker-grid">{selectedEmojiPack[1].map((item) => { const src = lineEmojiUrl(item); return <button key={`${item.productId}:${item.sticonId}`} type="button" className={sentFlashKey === `e:${item.productId}:${item.sticonId}` ? "sent-flash" : ""} title={t("ส่ง LINE Emoji · {{ownership}}", { ownership: item.owned ? t("ของคุณ") : t("พบในแชต") })} onClick={() => sendFromPicker(`e:${item.productId}:${item.sticonId}`, () => onSendEmoji(item))}><img src={src} alt="LINE Emoji" loading="lazy" referrerPolicy="no-referrer" /></button>; })}</div>
                 </>}
               </section>
               {emojiPackTabs}
@@ -7179,7 +7205,7 @@ function UserProfileModal({
   onAddFriend?: () => Promise<unknown>;
   onClose: () => void;
 }) {
-  const { t } = useAppTranslation();
+  const { t, td } = useAppTranslation();
   const [profile, setProfile] = useState<{ id: string; name: string; avatarUrl?: string; isOfficialAccount?: boolean } | null>(null);
   const [error, setError] = useState("");
   const [avatarFailed, setAvatarFailed] = useState(false);
@@ -7246,7 +7272,7 @@ function UserProfileModal({
         <h2 id="user-profile-title">{name}</h2>
         {profile?.isOfficialAccount ? <span className="user-profile-badge">{t("บัญชีทางการ")}</span> : null}
         <p className="user-profile-mid">{mid}</p>
-        {error || actionError ? <p className="user-profile-error" role="alert">{error || actionError}</p> : null}
+        {error || actionError ? <p className="user-profile-error" role="alert">{td(error || actionError)}</p> : null}
         {canCall || canAddFriend ? (
           <div className="user-profile-actions user-profile-primary-actions">
             {canCall ? <button type="button" className="liney-button liney-button-primary" onClick={() => onCall?.()}><Phone size={15} /> {t("โทรเสียง")}</button> : null}
@@ -7552,7 +7578,7 @@ function FullSyncPopup({
   onRetry: () => void;
   onClose: () => void;
 }) {
-  const { t, locale } = useAppTranslation();
+  const { t, td, locale } = useAppTranslation();
   const formatCount = (value: number) => value.toLocaleString(locale);
   const copy = progress.phase === "metadata"
     ? { title: t("กำลังเตรียม Full Sync"), detail: t("กำลังเชื่อมข้อมูลบัญชี LINE") }
@@ -7601,7 +7627,7 @@ function FullSyncPopup({
         <h1 id="full-sync-title">{copy.title}</h1>
         <p id="full-sync-detail">{copy.detail}</p>
         {progress.phase === "error" && progress.error
-          ? <p className="full-sync-error">{progress.error}</p>
+          ? <p className="full-sync-error">{td(progress.error)}</p>
           : null}
         <div
           className={"full-sync-track" + (isIndeterminate ? " sync-progress-indeterminate" : "")}
@@ -7692,7 +7718,7 @@ function AuthModal({
   recovery: AuthRecoveryState | null;
   profileName: string;
   clientIdentity: ClientIdentityResult | null;
-  storageMode: "wallet" | "encrypted-file" | "session-only";
+  storageMode: "wallet" | "locked" | "session-only";
   required: boolean;
   keyImportMode: boolean;
   keyImportResult: { generations: number } | null;
@@ -7709,7 +7735,11 @@ function AuthModal({
 }) {
   const t = (source: string, values?: Record<string, string | number>) => translateText(language, source, values);
   const [riskAcknowledged, setRiskAcknowledged] = useState(false);
-  const canLogin = engineState === "ready" && !authBusy && riskAcknowledged;
+  const canLogin = engineState === "ready" && storageMode !== "locked" && !authBusy && riskAcknowledged;
+  const [privacyError, setPrivacyError] = useState("");
+  const openTemporary = () => {
+    void invoke("privacy_temporary").catch(() => setPrivacyError(t("เปิดโปรไฟล์ชั่วคราวไม่สำเร็จ")));
+  };
 
   return (
     <motion.div className="modal-backdrop auth-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -7722,7 +7752,7 @@ function AuthModal({
           ? t("สแกนด้วยมือถือที่มีคีย์เดิม โดยใช้บัญชีเดียวกับ Desktop")
           : authenticated ? t("บัญชีนี้เชื่อมต่อกับ Liney แล้ว") : t("ต้องเข้าสู่ระบบก่อนจึงจะใช้แชตและฟีเจอร์ของ Liney ได้")}</p>
 
-        {!authenticated && recovery ? (
+        {!authenticated && storageMode !== "locked" && recovery ? (
           <div className="auth-recovery" role="status">
             <WifiOff size={18} />
             <div>
@@ -7782,6 +7812,19 @@ function AuthModal({
               </button>
             </>
           )
+        ) : storageMode === "locked" ? (
+          <div className="jc-wallet" role="status">
+            <strong>{t("ปลดล็อกพวงกุญแจแล้วลองอีกครั้ง")}</strong>
+            <p>{t("เปิดข้อมูลที่บันทึกไว้ไม่ได้ โปรดตรวจสอบพวงกุญแจและ Secret Service หากยังมีปัญหา อย่ารีเซ็ตหากต้องการเก็บประวัติ")}</p>
+            <button className="auth-primary" type="button" disabled={authBusy || engineState !== "ready"} onClick={onRetryRestore}>
+              {authBusy && <LoaderCircle size={16} className="spin"/>}{t("ลองอีกครั้ง")}
+            </button>
+            <div className="jc-actions">
+              <button className="secondary-button" type="button" disabled={authBusy} onClick={openTemporary}>{t("ใช้ชั่วคราว")}</button>
+              <button className="secondary-button" type="button" onClick={() => void invoke("privacy_later")}>{t("ไว้ทีหลัง")}</button>
+            </div>
+            <small>{t("เปิดในโปรไฟล์ชั่วคราว ลบข้อมูลเมื่อออกจากแอปตามปกติ ไฟล์ที่บันทึกแยกจะยังอยู่")}</small>
+          </div>
         ) : (
           <>
             <div className="auth-mode-switch" role="tablist" aria-label={t("วิธีเข้าสู่ระบบ")}>
@@ -7845,9 +7888,21 @@ function AuthModal({
         {authenticated && !keyImportMode ? (
           <button className="auth-secondary-danger" onClick={() => void onLogout()}>{t("ออกจากระบบบนเครื่องนี้")}</button>
         ) : null}
-        <div className="auth-footnote">
-          <>Client: {clientIdentity?.displayName || "Liney-Linux"} · Credential: {storageMode === "wallet" ? "Wallet / Secret Service" : storageMode === "encrypted-file" ? t("Encrypted local fallback (AES-256-GCM · ย้ายเข้า Wallet อัตโนมัติเมื่อพร้อม)") : t("session-only (ไม่ persist credential)")} · {t("E2EE storage อยู่ที่ ~/.local/share/liney · ไม่มี Liney server กลาง")}</>
-        </div>
+        {storageMode !== "locked" && <div className="auth-footnote">
+          {storageMode === "wallet" ? t("ใช้พวงกุญแจระบบเพื่อเข้ารหัสข้อมูลเข้าสู่ระบบ คีย์ E2EE ประวัติแชต และสื่อที่แคชไว้") : t("เปิดในโปรไฟล์ชั่วคราว ลบข้อมูลเมื่อออกจากแอปตามปกติ ไฟล์ที่บันทึกแยกจะยังอยู่")}
+          {!authenticated && storageMode === "session-only" &&
+            <button type="button" className="secondary-button" disabled={authBusy} onClick={() => void invoke("privacy_return").catch(() => setPrivacyError(t("เปิดโปรไฟล์ชั่วคราวไม่สำเร็จ")))}>{t("กลับไปที่โปรไฟล์ปกติ")}</button>}
+          {!authenticated && storageMode === "wallet" &&
+            <button type="button" className="secondary-button" title={t("เปิดในโปรไฟล์ชั่วคราว ลบข้อมูลเมื่อออกจากแอปตามปกติ ไฟล์ที่บันทึกแยกจะยังอยู่")} disabled={authBusy} onClick={openTemporary}>{t("ใช้ชั่วคราว")}</button>}
+        </div>}
+        {!authenticated && storageMode !== "session-only" && engineState === "ready" &&
+          <details className="jc-profile-actions">
+            <summary>{t("การดูแลข้อมูล")}</summary>
+            <p>{t("ลบทุกบัญชีในเครื่อง คีย์ ประวัติ และการตั้งค่า")}</p>
+            <button className="secondary-button danger-outline" type="button" disabled={authBusy}
+              onClick={() => void invoke("privacy_reset", {language}).catch(() => setPrivacyError(t("ล้างข้อมูลไม่ครบ โปรดตรวจสอบพวงกุญแจและสิทธิ์ไฟล์")))}>{t("รีเซ็ต Liney JC รุ่นนี้")}</button>
+          </details>}
+        {privacyError && <div role="alert">{translateDisplayText(language, privacyError)}</div>}
       </motion.section>
     </motion.div>
   );
@@ -8276,7 +8331,7 @@ function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, o
         <aside className="settings-nav" aria-label={t("หมวดหมู่การตั้งค่า")}>
           <div className="settings-nav-brand">
             <img src="/liney-logo.png" alt="" />
-            <span><strong>Liney</strong><small>{t("ตั้งค่าแอปพลิเคชัน")}</small></span>
+            <span><strong>Liney JC</strong><small>{t("ตั้งค่าแอปพลิเคชัน")}</small></span>
           </div>
           <nav className="settings-nav-list" aria-label={t("หน้าในการตั้งค่า")}>
             {groups.map((group) => (
@@ -8336,9 +8391,9 @@ function GeneralSettings({ settings, themeMode, dark, onLanguageChange, onThemeM
           value={settings.language}
           onChange={(event) => onLanguageChange(event.target.value as AppLanguage)}
         >
-          <option value="th">ไทย</option>
+          <option value="th">{settings.language === "en" ? "Thai" : "ไทย"}</option>
           <option value="en">English</option>
-          <option value="zh-TW">中文（台灣）</option>
+          <option value="zh-TW">{settings.language === "en" ? "Traditional Chinese (Taiwan)" : "中文（台灣）"}</option>
         </select>
       </SettingRow>
       <SettingRow title={t("ฟอนต์")} subtitle={t("ใช้ฟอนต์ของระบบเป็นค่าเริ่มต้น")}><SelectLike value="System UI" /></SettingRow>
@@ -8537,9 +8592,44 @@ function FeatureSettings({ title, body }: { title: string; body: string }) {
   return <div className="settings-scroll"><div className="settings-placeholder"><div className="placeholder-orb"><Users size={25}/></div><h3>{title}</h3><p>{body}</p><span className="settings-status status-good">{t("เชื่อมกับ LINE โดยตรง")}</span></div></div>;
 }
 
+function PrivacySettings() {
+  const {t, language} = useAppTranslation();
+  const [profile, setProfile] = useState<{enabled:boolean; temporary:boolean} | null>(null);
+  const [feedback, setFeedback] = useState("");
+  useEffect(() => {
+    void invoke<{enabled:boolean; temporary:boolean}>("privacy_status").then(setProfile).catch(() => setFeedback(t("เดสก์ท็อปนี้ไม่รองรับการล็อกอัตโนมัติ")));
+  }, [t]);
+  async function togglePrivacy(enabled:boolean) {
+    try {
+      await invoke("privacy_set", {enabled});
+      setProfile(current => current && {...current, enabled});
+      setFeedback("");
+    } catch { setFeedback(t("เดสก์ท็อปนี้ไม่รองรับการล็อกอัตโนมัติ")); }
+  }
+  return <SettingsGroup title={t("โหมดส่วนตัว")}>
+    {profile&&!profile.temporary&&<HistoryButton/>}
+    <SettingRow title={t("โหมดส่วนตัว")} subtitle={t("ซ่อนตัวอย่างการแจ้งเตือน และล็อกทั้งเดสก์ท็อปเมื่อไม่มีการใช้งาน 5 นาที")}>
+      <input type="checkbox" aria-label={t("โหมดส่วนตัว")} disabled={!profile} checked={Boolean(profile?.enabled)}
+        onChange={event => void togglePrivacy(event.currentTarget.checked)} />
+    </SettingRow>
+    {profile && !profile.temporary && <SettingRow title={t("รีเซ็ต Liney JC รุ่นนี้")} subtitle={t("ลบทุกบัญชีในเครื่อง คีย์ ประวัติ และการตั้งค่า")}>
+      <button className="secondary-button danger-outline" type="button"
+        onClick={() => void invoke("privacy_reset", {language}).catch(() => setFeedback(t("ล้างข้อมูลไม่ครบ โปรดตรวจสอบพวงกุญแจและสิทธิ์ไฟล์")))}>{t("รีเซ็ต")}</button>
+    </SettingRow>}
+    {feedback && <div role="alert">{feedback}</div>}
+  </SettingsGroup>;
+}
+
 function AdvancedSettings({ onClearHistory, onFullSync }: { onClearHistory: () => void; onFullSync: () => void }) {
   const { t } = useAppTranslation();
-  return <div className="settings-scroll"><SettingsGroup title={t("การดูแลข้อมูล")}><SettingRow title={t("ล้างข้อมูลในเครื่อง")} subtitle={t("ใช้เมื่อจะส่งต่อเครื่องหรือแก้ปัญหา database")}><button className="secondary-button danger-outline" type="button" onClick={onClearHistory}>{t("ล้างประวัติ")}</button></SettingRow></SettingsGroup><SettingsGroup title={t("การเชื่อมต่อ")}><SettingRow title="Full sync" subtitle={t("ซิงก์ friends, Talk, OpenChat และประวัติล่าสุดเมื่อสั่งแบบเต็ม")}><button className="secondary-button" type="button" onClick={onFullSync}>{t("เริ่ม Full sync")}</button></SettingRow></SettingsGroup></div>;
+  return <div className="settings-scroll">
+    <PrivacySettings />
+    <SettingsGroup title={t("การดูแลข้อมูล")}>
+      <SettingRow title={t("ล้างประวัติในเครื่อง")} subtitle={t("ลบประวัติและข้อความที่รอส่ง เก็บการเข้าสู่ระบบไว้")}>
+        <button className="secondary-button danger-outline" type="button" onClick={onClearHistory}>{t("ล้างประวัติ")}</button>
+      </SettingRow>
+    </SettingsGroup>
+    <SettingsGroup title={t("การเชื่อมต่อ")}><SettingRow title="Full sync" subtitle={t("ซิงก์ friends, Talk, OpenChat และประวัติล่าสุดเมื่อสั่งแบบเต็ม")}><button className="secondary-button" type="button" onClick={onFullSync}>{t("เริ่ม Full sync")}</button></SettingRow></SettingsGroup></div>;
 }
 
 function DeveloperSettings({ settings, onSetting }: { settings: AppSettings; onSetting: (key: keyof AppSettings, value: boolean) => void }) {
@@ -8554,57 +8644,22 @@ function DeveloperSettings({ settings, onSetting }: { settings: AppSettings; onS
 }
 
 function AboutSettings() {
-  const { t } = useAppTranslation();
-  // app.getVersion() arrives with updater_state; never invent a version here.
-  const [update, setUpdate] = useState<{status:string;channel:string;version:string;packageKind?:string|null;managed?:boolean;availableVersion?:string|null;releaseNotes?:string;percent?:number;error?:string|null}>({status:"idle",channel:"preview",version:""});
-  const [busy, setBusy] = useState(false);
-  const [deferredVersion, setDeferredVersion] = useState<string | null>(null);
+  const [build, setBuild] = useState<{ version: string; jcVersion: string; channel: string; error: string }>();
   useEffect(() => {
-    if (!window.lineyDesktop) return;
     let active = true;
-    const refresh = () => window.lineyDesktop?.invoke<typeof update>("updater_state").then(value => { if (active) setUpdate(value); }).catch(() => {});
-    const off = window.lineyDesktop.onEvent(event => {
-      if (event.name === "liney:updater:event" && event.payload && typeof event.payload === "object") setUpdate(event.payload as typeof update);
-    });
-    void refresh();
-    return () => { active = false; off(); };
+    void window.lineyDesktop?.invoke<NonNullable<typeof build>>("updater_state")
+      .then(value => { if (active) setBuild(value); })
+      .catch(() => {});
+    return () => { active = false; };
   }, []);
-  const run = async (command:string) => {
-    if (!window.lineyDesktop || busy) return;
-    setBusy(true);
-    try {
-      const value = await window.lineyDesktop.invoke<typeof update | boolean>(command);
-      if (value && typeof value === "object") setUpdate(value);
-    } catch (error) {
-      setUpdate(current => ({...current,status:"error",error:String(error).slice(0,300)}));
-    } finally { setBusy(false); }
-  };
-  const statusText:Record<string,string> = {idle:t("ยังไม่ได้ตรวจสอบ"),checking:t("กำลังตรวจสอบเวอร์ชัน…"),downloaded:t("พร้อมติดตั้ง"),current:t("ใช้เวอร์ชันล่าสุดแล้ว"),unconfigured:update.managed ? t("อัปเดตผ่านระบบแพ็กเกจ") : t("ยังไม่ได้ตั้งค่า Update Feed"),error:t("ตรวจสอบการอัปเดตไม่สำเร็จ")};
-  const statusHeadline = update.status === "available"
-    ? t("มีเวอร์ชันใหม่ {{version}}", { version: update.availableVersion || "" })
-    : statusText[update.status] || t("สถานะการอัปเดต");
-  const statusDetail = update.status === "current"
-    ? t("Liney {{version}} เป็นเวอร์ชันล่าสุด", { version: update.version })
-    : update.status === "available"
-      ? t("เวอร์ชันปัจจุบัน {{version}} · ดาวน์โหลดได้โดยไม่ปิดแอป", { version: update.version })
-      : update.status === "downloaded"
-        ? t("เวอร์ชัน {{version}} ผ่านการตรวจสอบแล้ว", { version: update.availableVersion || "" })
-        : update.status === "downloading"
-          ? t("กำลังดาวน์โหลดในพื้นหลัง")
-          : update.error || t("ตรวจสอบเวอร์ชันใหม่จาก Cytech Team");
-  const notes = update.releaseNotes ? releaseNotesText(update.releaseNotes) : "";
-  const canCheck = !busy && !update.managed && update.status !== "checking" && update.status !== "downloading";
   return <div className="settings-scroll about-settings">
-    <div className="settings-placeholder about-hero"><div className="placeholder-orb"><Info size={25}/></div><h3>Liney — LINE, made for Linux.</h3><p>Unofficial LINE client สำหรับ Linux · React + Electron · LINEJS Worker · SQLite history</p><span className="settings-status about-version">Version {update.version || "—"} · {update.channel === "stable" ? "Stable" : "Preview"}{update.packageKind ? ` · ${update.packageKind.toUpperCase()}` : ""}</span></div>
-    <SettingsGroup title="Software Updates">
-      <div className="setting-row update-status-row"><div><strong>{statusHeadline}</strong><span>{statusDetail}</span></div><div className="setting-control"><button type="button" className="settings-action-button" disabled={!canCheck} onClick={() => void run("check_for_updates")}><RefreshCw size={14}/> {t("ตรวจสอบ")}</button></div></div>
-      {update.status === "available" && update.availableVersion !== deferredVersion && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมอัปเดต")}</strong><span>{t("ดาวน์โหลดและติดตั้งภายหลังได้")}</span></div><div className="update-actions"><button type="button" className="settings-action-button" onClick={() => setDeferredVersion(update.availableVersion || null)}>{t("ไว้ภายหลัง")}</button><button type="button" className="settings-action-button primary" disabled={busy} onClick={() => void run("download_update")}>{t("ดาวน์โหลด")}</button></div></div>}
-      {update.status === "downloading" && <div className="update-progress"><progress max="100" value={update.percent ?? 0}/><span>{update.percent ?? 0}%</span></div>}
-      {update.status === "downloaded" && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมติดตั้ง")}</strong><span>{t("ไฟล์อัปเดตผ่านการตรวจสอบความถูกต้องแล้ว")}</span></div><div className="update-actions"><button type="button" className="settings-action-button primary" onClick={() => void run("install_update")}>{t(update.packageKind === "deb" || update.packageKind === "rpm" ? "ติดตั้งแพ็กเกจและรีสตาร์ต" : "Restart & Update")}</button></div></div>}
-      {notes && (update.status === "available" || update.status === "downloaded") && <div className="update-release-notes"><strong>{t("Release notes")}</strong><p>{notes}</p></div>}
-      {(update.status === "error" || update.status === "unconfigured") && update.error && <p className="update-error">{update.error}</p>}
-      <p className="update-footnote">{t("ช่องทาง Preview และ Stable แยกจากกัน · ตรวจสอบ SHA-512 จาก metadata ของแพ็กเกจ · รองรับ AppImage, DEB และ RPM · Flatpak อัปเดตผ่าน Flathub")}</p>
-    </SettingsGroup>
+    <div className="settings-placeholder about-hero">
+      <div className="placeholder-orb"><Info size={25}/></div>
+      <h3>Liney JC</h3>
+      <p>Independent development build based on Liney by Cytech Team Development.</p>
+      {build && <><span className="settings-status about-version">v{build.jcVersion} · {build.version} · {build.channel}</span>
+        <p>{build.error}</p></>}
+    </div>
   </div>;
 }
 
@@ -8800,7 +8855,7 @@ function formatListTime(value: number) {
   const locale = getLocaleTag(activeLocaleLanguage());
   const now = new Date();
   if (date.toDateString() === now.toDateString()) {
-    return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(date);
+    return formatTime(value);
   }
   const delta = now.getTime() - date.getTime();
   if (delta < 7 * 24 * 60 * 60 * 1000) {
@@ -8810,10 +8865,9 @@ function formatListTime(value: number) {
 }
 
 function formatTime(value: number) {
-  const lang = activeLocaleLanguage();
   const date = new Date(Number(value));
-  if (Number.isNaN(date.getTime())) return translateText(lang, "ตอนนี้");
-  return new Intl.DateTimeFormat(getLocaleTag(lang), { hour: "2-digit", minute: "2-digit" }).format(date);
+  if (Number.isNaN(date.getTime())) return translateText(activeLocaleLanguage(), "ตอนนี้");
+  return date.toTimeString().slice(0, 5);
 }
 
 function initials(name: string) {

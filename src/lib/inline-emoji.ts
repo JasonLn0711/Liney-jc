@@ -39,3 +39,9 @@ export function parseInlineEmoji(text: unknown, raw: unknown): InlineEmoji[] {
     })
     .sort((left, right) => left.start - right.start);
 }
+
+export function lineEmojiUrl(emoji: { productId: string; sticonId: string; resourceType?: string }): string {
+  // Animated LINE Emoji ship as a separate `_animation.png` asset.
+  const suffix = emoji.resourceType === "ANIMATION" ? "_animation" : "";
+  return `https://stickershop.line-scdn.net/sticonshop/v1/sticon/${encodeURIComponent(emoji.productId)}/android/${encodeURIComponent(emoji.sticonId)}${suffix}.png`;
+}

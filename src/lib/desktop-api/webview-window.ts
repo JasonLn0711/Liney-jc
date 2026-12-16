@@ -16,5 +16,6 @@ export class WebviewWindow {
     if(event==="liney:window-created")void this.ready.then(()=>callback());
   }
   show(){return desktop().window("show",this.label);}
+  close(){return desktop().window("close",this.label);}
   setFocus(){return desktop().window("focus",this.label);}
 }
