@@ -1,3 +1,4 @@
+import { operation, operations, parameters, resultFor } from "./contract.mjs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join, isAbsolute } from "node:path";
@@ -35,7 +36,7 @@ export function inspectProfile(dir = profile()) {
 }
 
 export class Liney {
-  static connect({dir = profile(), token = process.env.LINEY_TOKEN} = {}) {
+  static connect({dir = profile(), token = process.env.LINEY_TOKEN, onWrite} = {}) {
     const tokens = token?.split(",").filter(Boolean);
     if (!tokens?.length || tokens.length > 64 || tokens.some(t => !/^[a-f0-9]{64}$/.test(t)))
       throw new LineyError("LOCAL_SETUP");
@@ -53,9 +54,15 @@ export class Liney {
           delete params.replyTo;
           if (method === "drafts.discard") delete params.text;
         }
+        try {
+          // Optional properties explicitly set to undefined were omitted by v1 JSON serialization.
+          if(params && typeof params==="object" && !Array.isArray(params))
+            params=Object.fromEntries(Object.entries(params).filter(([,v])=>v!==undefined));
+          params = parameters(method,params);
+        } catch { throw new LineyError("INVALID_INPUT"); }
         const payload = JSON.stringify({version:1, method, params, tokens}) + "\n";
         if (payload.length > 32768) throw new LineyError("INVALID_INPUT");
-        const writing = ["drafts.create","drafts.update","drafts.discard"].includes(method);
+        const {writing} = operation(method);
         const socket = connect(join(dir, "agent.sock"));
         let response = "", sent = false;
         const fail = () => {
@@ -67,8 +74,12 @@ export class Liney {
         socket.once("error", fail);
         socket.setEncoding("utf8");
         socket.once("connect", () => {
-          sent = true;
-          socket.write(payload);
+          if(socket.destroyed)return fail();
+          try {
+            if(writing) onWrite?.();
+            sent = true;
+            socket.write(payload);
+          } catch { fail(); }
         });
         socket.on("data", chunk => {
           response += chunk;
@@ -78,19 +89,21 @@ export class Liney {
           try {
             const packet = JSON.parse(response);
             if (packet.version !== 1) return fail();
-            if (packet.ok === false) return reject(new LineyError("UNAVAILABLE"));
+            if (packet.ok === false) {
+              if(writing && packet.outcome === "unknown") return fail();
+              return reject(new LineyError("UNAVAILABLE"));
+            }
             if (packet.ok !== true || !Object.hasOwn(packet, "result")) return fail();
-            resolve(packet.result);
+            resolve(resultFor(method,packet.result));
           } catch { fail(); }
         });
       });
     }
-    const group = (name, actions) =>
-      Object.fromEntries(actions.map(action => [action, p => request(name + "." + action, p)]));
-    return {
-      chats: group("chats", ["list"]),
-      messages: group("messages", ["list","search"]),
-      drafts: group("drafts", ["list","show","create","update","discard"]),
-    };
+    const api = {};
+    for (const {method} of operations) {
+      const [group,action]=method.split(".");
+      (api[group]??={})[action]=p=>request(method,p);
+    }
+    return api;
   }
 }
