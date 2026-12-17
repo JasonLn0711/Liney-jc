@@ -13,7 +13,8 @@ on:
       - "scripts/**"
       - "automation/**"
       - "contracts/**"
-      - "tests/jc-*.test.ts"
+      - "tests/jc-*.ts"
+      - "native/jc-*"
       - "docs/JC-LOCAL-API.md"
       - "bun.lock"
       - "vite.config.ts"
@@ -28,7 +29,8 @@ on:
       - "scripts/**"
       - "automation/**"
       - "contracts/**"
-      - "tests/jc-*.test.ts"
+      - "tests/jc-*.ts"
+      - "native/jc-*"
       - "docs/JC-LOCAL-API.md"
       - "bun.lock"
       - "vite.config.ts"
@@ -65,7 +67,7 @@ jobs:
       - name: Native UI dependencies for isolated Xvfb test
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config xvfb xdotool libgtk-3-0 libnss3 libxss1 libgbm1 libasound2t64 libatk-bridge2.0-0
+          sudo apt-get install -y --no-install-recommends libsecret-1-dev libseccomp-dev libpng-dev libjpeg-dev zlib1g-dev pkg-config xvfb xdotool libgtk-3-0 libnss3 libxss1 libgbm1 libasound2t64 libatk-bridge2.0-0
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
       - name: Build existing LINEJS Engine for Node Worker
@@ -83,6 +85,8 @@ jobs:
             test "$(stat -c %s "electron/native/$helper")" -gt 100000
             ! ldd "electron/native/$helper" | grep -q 'not found'
           done
+          test -x electron/native/jc-image
+          electron/native/jc-image --check
           test -x electron/native/jc-wallet
           ! ldd electron/native/jc-wallet | grep -q 'not found'
       - name: Isolated UI + real LINEJS boot (sandbox required)
@@ -105,7 +109,7 @@ jobs:
           grep -q '"copy":true' /tmp/liney-source-smoke.log
           grep -q '"cut":true' /tmp/liney-source-smoke.log
           grep -q '"paste":true' /tmp/liney-source-smoke.log
-          grep -q '"nativeHelpers":6' /tmp/liney-source-smoke.log
+          grep -q '"nativeHelpers":7' /tmp/liney-source-smoke.log
           rm -rf "$LINEY_JC_TEST_ROOT"
       - name: Package standalone AppImage
         run: npm run electron:build:appimage
@@ -129,7 +133,7 @@ jobs:
           grep -q '"copy":true' /tmp/liney-packaged-smoke.log
           grep -q '"cut":true' /tmp/liney-packaged-smoke.log
           grep -q '"paste":true' /tmp/liney-packaged-smoke.log
-          grep -q '"nativeHelpers":6' /tmp/liney-packaged-smoke.log
+          grep -q '"nativeHelpers":7' /tmp/liney-packaged-smoke.log
           grep -q '"logoLoaded":true' /tmp/liney-packaged-smoke.log
           rm -rf "$LINEY_JC_TEST_ROOT"
       - name: Verify bundled unpacked helpers

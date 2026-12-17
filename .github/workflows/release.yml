@@ -78,7 +78,7 @@ jobs:
         with:
           bun-version: '1.4.4'
       - name: Install release gate dependencies
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config file patchelf
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsecret-1-dev libseccomp-dev libpng-dev libjpeg-dev zlib1g-dev pkg-config file patchelf
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
       - name: Verify tag version
@@ -109,7 +109,7 @@ jobs:
         with:
           bun-version: '1.4.4'
       - name: Install Electron Linux runtime dependencies
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config libgtk-3-0 libnss3 libxss1 libgbm1 libasound2t64 libatk-bridge2.0-0 rpm file patchelf libarchive-tools xvfb xdotool
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsecret-1-dev libseccomp-dev libpng-dev libjpeg-dev zlib1g-dev pkg-config libgtk-3-0 libnss3 libxss1 libgbm1 libasound2t64 libatk-bridge2.0-0 rpm file patchelf libarchive-tools xvfb xdotool
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
       - name: Verify tag version
@@ -208,7 +208,7 @@ jobs:
             '"menuHidden":true' \
             '"nativeEditMenu":true' \
             '"shortcutInputSkipped":true' \
-            '"nativeHelpers":6' \
+            '"nativeHelpers":7' \
             '"cspViolations":0' \
             '"enginePong":true'; do
             grep -Fq "$marker" "$LOG"
