@@ -4,7 +4,7 @@
 
 An unofficial LINE desktop client for Ubuntu. Preview messages before marking them read, find saved originals after a recall, and review replies drafted by a local agent.
 
-**Local preview** [v1.11.0](docs/JC-AUTOMATION.md#jc-111)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
+**Local preview** [v1.12.0](docs/JC-AUTOMATION.md#jc-112)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
 
 ## Preview a conversation
 
@@ -16,6 +16,7 @@ Select the **gray eye** beside a chat. You can copy text, enlarge a photo or pla
 
 - **Local history** · Turn on message retention in Privacy settings. Select **View original** beside a recall notice to see a copy saved on this device.
 - **Drafts** · Grant read or draft access per chat. Use the gray eye to [review a draft](docs/JC-AUTOMATION.md#jc-111). Saving your edits takes the draft out of the tool’s control. Sending requires a separate confirmation.
+- **Temporary access** · From the gray eye, [pair one local tool](docs/JC-AUTOMATION.md#jc-112) to receive arrival notices for up to 15 minutes or to collect one image you review. Notices contain only a sequence number and an event type. Checking an image’s source reloads it from LINE. Use [Stop notifications](docs/images/jc-session-watch.png) or close the preview to end a watch. A tool can keep anything it already received.
 - **Local tools** · [Check the CLI](docs/JC-AUTOMATION.md#jc-110) without a chat key. The SDK, CLI and MCP share [eight operations](docs/JC-LOCAL-API.md) for reading cached messages and managing drafts. Only the desktop can approve a send or mark a chat read.
 
 ## Copy messages
@@ -45,7 +46,8 @@ Find your version in **Settings → About**.
 
 | Version | Feature | What changed for you |
 | --- | --- | --- |
-| **v1.11.0** | [Draft handoff](docs/JC-AUTOMATION.md#jc-111) | Compare concurrent edits in the existing preview. Take over a draft or check an interrupted save. [Local API v1](docs/JC-LOCAL-API.md) |
+| **v1.12.0** | [Temporary access](docs/JC-AUTOMATION.md#jc-112) | Pair a tool for one chat using a six-digit code and desktop confirmation. [Setup and rollback on ARM64](docs/JC-AUTOMATION.md#jc-112-profile) |
+| v1.11.0 | [Draft handoff](docs/JC-AUTOMATION.md#jc-111) | Compare concurrent edits in the existing preview. Take over a draft or check an interrupted save. [Local API v1](docs/JC-LOCAL-API.md) |
 | v1.10.0 | [Local tools](docs/JC-AUTOMATION.md#jc-110) | Check the CLI without a room key and review access before granting it. Tested locally on Ubuntu ARM64. |
 | v1.9.0 | [Copy messages](#copy-messages) | Copy one message or hold and drag across several to include names and timestamps. |
 | v1.8.0 | [Forwarding and navigation](docs/JC-AUTOMATION.md#forward-navigation) | Check recipient photos, pick from up to five friends and browse chats with ↑ and ↓ in an empty message box. |
@@ -75,9 +77,9 @@ Choose **Download chat history** in the conversation header to save available me
 
 ## Setup
 
-Use a reviewed Liney JC package for Ubuntu. Check the package checksum against the [installation guide](docs/JC-AUTOMATION.md#ubuntu-升級) and follow the steps for your version. Updates are manual. The [LINEJS update plan](docs/LINEJS_UPSTREAM_AUTOMATION.md) describes proposed checks and rollback steps. Scheduled upgrades are off.
+Use a reviewed Liney JC package for Ubuntu. Check the package checksum against the [installation guide](docs/JC-AUTOMATION.md#jc-112-profile) and follow the steps for your version. Updates are manual. The [LINEJS update plan](docs/LINEJS_UPSTREAM_AUTOMATION.md) describes proposed checks and rollback steps. Scheduled upgrades are off.
 
-Preview updates reuse the same profile. [Switching back to an earlier build](docs/JC-AUTOMATION.md#jc-111-profile) keeps the current data. Check any pending sends before you switch. Before moving an encrypted profile, read the [recovery guide](docs/JC-PHASE-3.md). You’ll need the original system keyring.
+Preview updates reuse the same profile. [Switching back to an earlier build](docs/JC-AUTOMATION.md#jc-112-profile) keeps the current data. Check any pending sends before you switch. Before moving an encrypted profile, read the [recovery guide](docs/JC-PHASE-3.md). You’ll need the original system keyring.
 
 [Report a bug](https://github.com/JasonLn0711/Liney-jc/issues/new?template=bug_report.yml) · [Suggest a feature](https://github.com/JasonLn0711/Liney-jc/issues/new?template=feature_request.yml) · [Build and update policy](docs/UPDATE_FEED.md)
 

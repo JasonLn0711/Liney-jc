@@ -1,6 +1,6 @@
 # Liney JC • Preview and local automation
 
-[v1.11.0 本機驗收](#jc-111) · [API 參考](JC-LOCAL-API.md) · [版本比較](../README.md#jc-versions) · [目前預覽](#preview-media) · [本機紀錄](#local-history) · [Agent 與草稿](#agent-preview) · [SDK、CLI 與 Agent 版本規劃](JC-SDK-PLAN.md)
+[v1.12.0 操作](#jc-112) · [安裝與回退](#jc-112-profile) · [驗收紀錄](#jc-112-results) · [v1.11.0 草稿](#jc-111) · [API 參考](JC-LOCAL-API.md) · [版本比較](../README.md#jc-versions) · [目前預覽](#preview-media) · [本機紀錄](#local-history) · [Agent 與草稿](#agent-preview) · [SDK、CLI 與 Agent 版本規劃](JC-SDK-PLAN.md)
 
 ## Source · 2026-12-16
 
@@ -131,6 +131,8 @@ For a later approved installation, the preview installer accepts `--autostart --
 - 本機日常使用與自動啟動採最新測試版。保留 v1.4.0（1.3.25-jc.6）的程式與原始 DEB。兩版沿用同一 Preview 設定與加密資料，請先完整結束執行中的版本再切換。舊版不會新增本機保存紀錄。
 
 ### Ubuntu 升級
+
+目前的 ARM64 個人安裝請參照 [v1.12.0 的程式切換與 profile](#jc-112-profile)。下列 v1.6.0 歷史步驟包含選用的登入前服務。
 
 使用受信任的 SHA-256 核對 DEB。個人安裝執行 python3 scripts/jc-install-preview.py FILE.deb SHA256 --autostart --prelogin-units，再執行 systemctl --user daemon-reload。安裝器會更新選單與已管理的背景服務路徑，辨識舊版重複的啟動項目並保留一份。初次採用登入前服務時才需另行啟用 liney-jc-prelogin.service 和 liney-jc-handoff.service。開機時要有可用的使用者服務管理器，登入前沒有解鎖鑰匙圈就保持等待。
 
@@ -352,7 +354,7 @@ python3 scripts/jc-install-preview.py \
 
 ### 版本與使用方式
 
-GX10 已安裝 Liney JC Preview v1.11.0（1.3.25-jc.13、SDK 1.1.0、Local API v1）。兩個 CLI 名稱、應用程式選單與原先已啟用的登入啟動項都指向受管的 current 連結。安裝期間執行中的 v1.10.0 視窗繼續運作。完整退出後從選單重開才會載入新桌面，縮到系統匣仍會保留原程序。
+當時 GX10 安裝了 Liney JC Preview v1.11.0（1.3.25-jc.13、SDK 1.1.0、Local API v1）。兩個 CLI 名稱、應用程式選單與原先已啟用的登入啟動項都指向受管的 current 連結。安裝期間執行中的 v1.10.0 視窗繼續運作。完整退出後從選單重開才會載入新桌面，縮到系統匣仍會保留原程序。
 
 1. 在列表按灰色眼睛，查看「回覆草稿」。沒有草稿時不會增加欄位。主聊天頁和一般輸入框沿用原操作。
 2. 選「審閱與編輯」。工具在你修改前更新時，畫面會載入最新內容。已經動筆時，保留你的文字，另列新版。選「採用新版」或「保留我的文字」後才恢復操作。選擇本身不會寫入或送出。
@@ -419,3 +421,263 @@ python3 scripts/jc-install-preview.py \
 另在隔離登入畫面各取 10 分鐘、每 5 秒記錄一次程序樹。v1.10.0 與第一個 v1.11.0 候選包的平均 RSS 加總為 665.13 與 665.97 MiB，CPU 約為單核 0.043% 與 0.047%。RSS 可能重複計入共用頁面。此項保留早期候選包的樣本，未代表最後封裝登入實帳後的背景同步負載。
 
 本機驗收僅涵蓋 Ubuntu ARM64 Preview。仍待獨立 AMD64 環境、Wayland、全新主機沙箱、實體輸入法與螢幕閱讀器、五人可用性測試、實帳 Agent、第二帳號已讀觀察、長期登入同步及正式簽章。未更動真實聊天室授權，未向 LINE 傳送測試訊息。原始碼可從 [v1.10.0 基準](https://github.com/JasonLn0711/Liney-jc/tree/1963438208380ef947221874d4e4e1ada4da10bb)及[本版版本表](../electron/jc-releases.json)追溯。安裝包留在本機，尚未建立正式 Release。
+
+<a id="jc-112"></a>
+
+## v1.12.0｜限時來訊通知與單次圖片交付
+
+2026-12-17（臺北） · ARM64 本機 Preview 1.3.25-jc.14 · SDK 1.2.0 · Local API v1 · Session v1
+
+[需求、架構與安全設計](superpowers/specs/2026-12-17-jc-v1.12.0-design.md) · [離線設計原型](superpowers/specs/2026-12-17-jc-v1.12.0.html) · [安裝、保留與回退](#jc-112-profile) · [驗收結果](#jc-112-results) · [版本表](../electron/jc-releases.json)
+
+### 原始指示與執行範圍
+
+> /goal 請詳實規劃並徹底執行 v1.12.0，並保留這個版本的 profile.
+
+> /goal  請詳實規劃並徹底執行 v1.12.0，並保留這個版本的 profile.
+
+> 原本的桌面可以切換為新的
+
+GX10 已由原來的桌面選單啟動 v1.12.0。桌面沿用原 profile。兩項新功能都在聊天室旁的**灰色眼睛**裡，開啟預覽不會自動配對。原有的複製、草稿審閱、送出及標示已讀流程維持原位置。
+
+![合成聊天室的英文預覽，底部顯示剩餘時間、已寫出筆數與停止通知按鈕](images/jc-session-watch.png)
+
+*介面範例使用合成對話與模擬狀態。下方的「停止通知」只結束這次任務。*
+
+### 先決定這次要交給工具什麼
+
+| 目的 | 桌面操作 | 工具能取得的範圍 |
+| --- | --- | --- |
+| 等待這個聊天室的新來訊 | 展開「Agent · 長期權限」，按「通知工具」 | 最長 15 分鐘，只有事件種類和本次流水號。工具可從到達時間推知活動頻率。 |
+| 讓工具處理一張圖片 | 在圖片下按「核對來源並重新載入（連線至 LINE）」，成功後按「交付這張預覽」 | 人工核對過的單張 PNG，最多一次。取得副本的程式仍可保存或轉傳。 |
+| 讀取本機文字或建立草稿 | 另看[原有長期權限](#jc-111) | 依各室既有金鑰和範圍決定。關閉預覽後仍有效，需在桌面另行撤銷。 |
+
+臨時任務限已登入、系統金鑰圈可用的主桌面，支援一般一對一和群組。OpenChat、臨時 profile 及無人值守的背景程序無法啟用。每個 profile 同時只能有一室、一個用途。通知還需要可用的即時接收路徑。長期權限可以維持關閉，臨時管道不用 `LINEY_TOKEN`。原八項 [Local API 與 MCP 工具](JC-LOCAL-API.md)沒有新增配對、取圖或傳送能力。
+
+### 用 CLI 配對一次
+
+1. 在灰色眼睛內選擇用途，核對房間名稱。若選圖片，先看完整的交付預覽，可點圖放大。檢查姓名、人臉、證件、位置、文件與 QR code。處理程序移除檔案中繼資料，畫面中的資訊仍會保留。
+2. 按「等待配對」，在同一台電腦的可信本機終端執行以下其中一個指令。60 秒從開始等待配對時起算。
+3. 把**剛才自己啟動的程式**顯示的六位碼輸入桌面，保留開頭的零，按「核對代碼」。代碼不符三次即停止。沒有看到代碼或用途不符時，直接取消。不要把代碼交給聊天機器人、模型、記錄器或其他人。
+4. 在系統對話框再次核對房間、用途及圖片尺寸，預設選項是「取消」。明確選「開始 15 分鐘通知」或「只交付這張圖」才會授權。
+
+在本機控制終端執行下列指令以**接收通知**。需要機器可讀的錯誤時加上 `--error-json`。
+
+~~~sh
+liney-jc events watch --jsonl
+~~~
+
+每個合格事件在 stdout 輸出一行，例如 `{"seq":1,"type":"message.arrived"}`。沒有來訊就沒有資料行。通知按照這個桌面的首次寫入順序排列，只涵蓋授權後接收的合格文字或圖片。本人回音、歷史回填、重複事件與系統訊息都會排除。通知不含本文、姓名、聊天室或訊息識別碼，無法用序號查原文。LINE 服務端的完整到達情形仍需另行核對。
+
+要**接收一張圖**，可用以下 Bash 範例讓本機 `sha256sum` 讀取管線，僅把摘要存放在 shell 變數。兩端成功才顯示摘要，避免把空輸入的摘要當成成功。請在私人終端執行。
+
+~~~bash
+(
+  set -o pipefail
+  if result=$(liney-jc attachments receive --stdout --no-progress | sha256sum)
+  then
+    printf '%s\n' "$result"
+  else
+    printf '%s\n' '請先檢查桌面和接收程式，確認是否已交付。' >&2
+    exit 1
+  fi
+)
+~~~
+
+面板的 `local-image-consumer` 代表自行信任、能讀取標準輸入的本機程式。只允許輸出到管線，直接顯示在終端或以 `> file.png` 重導至一般檔案都會拒絕。輸出前會核對長度、SHA-256 及 PNG 結構。下游仍須驗證自己實際收到的資料。摘要也可能讓人辨識圖片，請避免寫入共用紀錄。
+
+圖片的「核對來源並重新載入」是使用者另行發起的網路動作。一般預覽本來就可能載入可見圖片。臨時管道只接受在本次桌面記憶體核驗過的來源，工具不能指定路徑、網址、房間或訊息來要求下載。靜態 JPEG／PNG 輸入上限 4 MiB，單邊最多 4,096 像素，合計最多 8,388,608 像素。輸出為最長邊 1,280 像素以內、最大 1 MiB 的 RGB PNG。超限、來源變動或核對失敗就停止。交付預覽自處理完成起最多保留 120 秒，核准後取用另限 30 秒，兩者以先到者為準。
+
+### 停止、重試與錯誤處理
+
+- 面板可查看剩餘時間和已寫出的筆數。按「停止通知」、取消、按 Escape 或關閉預覽即可停止。若有未存草稿，點關閉時先停止臨時權限，再詢問是否放棄修改。取消放棄可保留文字，臨時權限維持停止。
+- 最小化、隱藏視窗、收到鎖屏或休眠事件、登出、權限改動及桌面退出都可能結束任務。重新開啟或解鎖須重新配對。停止能封鎖後續寫出，已交給作業系統或接收程式的資料可能稍後抵達。
+- 只有通知讀取可自動重試，限同一 SDK 程序、同一授權、同一完整批次，最多三次。連線中斷最多保留 30 秒。每批最多 16 筆，未確認佇列最多 128 筆或 60 秒，每次授權最多 4,096 個唯一來源。看到 `GAP` 就回到桌面查核。重新配對從新的起點開始。
+- CLI 的代碼只送到 `/dev/tty`。進度走 stderr，`--no-progress` 可關閉。`--error-json` 失敗時在 stderr 輸出 `code`、`stage`、`retryable`、`partial` 及 `requestId`。Ctrl+C 會取消等待。圖片在要求送出後若遇斷線、摘要錯誤或下游中斷，先查接收程式。系統無法證明下游已保存或已刪除，禁止自動重送。
+
+| 退出碼 | 判讀與下一步 |
+| --- | --- |
+| 0 | 收到明確結束，或圖片已寫入本機管線。再核對下游狀態。 |
+| 1、2 | 任務不可用、被拒絕或參數錯誤。檢查用途、連線及選項。 |
+| 3、4 | 本機環境不符或連不上桌面。檢查控制終端、管線、私有目錄和本次配對狀態。 |
+| 5 | 圖片可能已交付，先核對接收端。 |
+| 6 | 通知涵蓋範圍有缺口或未收到明確結束，回到預覽核對。 |
+| 130 | 使用者中止。若 `partial` 為真，接收端可能已有部分資料。 |
+
+### SDK 與 Agent 整合
+
+私有套件 [`@liney-jc/sdk`](../automation/package.json) 隨程式安裝，在原始碼專案可從 `automation/` 連結，在已安裝的個人版可從 `~/.local/opt/liney-jc-current/resources/automation/` 連結。Node.js 22 以上可用。套件未發布到 npm。既有 `Liney.connect()` 繼續走原契約。臨時任務由獨立的 [`@liney-jc/sdk/session`](../automation/session.d.mts) 匯出。
+
+以下函式供可信的本機應用整合。呼叫端提供顯示代碼的私人介面、取消訊號與批次處理函式。配對碼只在人能看到的介面顯示，避免寫進記錄、模型輸入或工作歷程。沒有控制終端的 CLI 不會自動改用其他輸出管道。
+
+~~~ts
+import { watch, receiveImage, type Arrival } from "@liney-jc/sdk/session"
+
+type LocalPanel = {
+  signal: AbortSignal
+  onPair: (code: string) => void
+}
+
+export function watchHere(panel: LocalPanel, handle: (batch: readonly Arrival[]) => Promise<void>) {
+  return watch({ signal: panel.signal, onPair: panel.onPair, onBatch: handle })
+}
+
+export async function verifyHere(panel: LocalPanel, inspect: (png: Uint8Array) => Promise<void>) {
+  const image = await receiveImage({ signal: panel.signal, onPair: panel.onPair })
+  try {
+    await inspect(image.bytes)
+  } finally {
+    image.bytes.fill(0)
+  }
+}
+~~~
+
+兩個函式各需要一次獨立的桌面授權。`onBatch` 完成整批處理後才返回，SDK 才能推進游標。呼叫端負責處理 `SessionError` 的 `code`、`stage` 和 `partial`，清除配對畫面，管理下游製作的副本。清空一個緩衝區只能處理該份記憶體，無法保證系統或下游沒有其他副本。預設使用相同使用者的 Preview 資料目錄。若使用 `dir` 或 `LINEY_DIR`，須指向本人持有、權限 0700、無符號連結的絕對路徑。
+
+### 實作與信任邊界
+
+- [桌面預覽](../src/components/RoomPreview.tsx)和[本次任務面板](../src/components/ToolSession.tsx)沿用既有 preload。主程序只接受可信主視窗的指定操作。原生確認窗預設取消，配對碼只用來核對本次請求，無法證明一個程式值得信任。
+- [主程序](../electron/tool-session.mjs)在使用者等待配對後才開啟 `agent-session.sock`，權限 0600。每連線只收一個 LF 結尾請求，要求寫端半關閉。最多兩條連線。請求上限 2 KiB，一般回覆上限 8 KiB。停止時先使當前任務失效，寫出前同步檢查世代、可見性與時限。啟用期間仍須信任同一個作業系統帳號下的程式。
+- [Session v1 契約](../contracts/session-v1/wire.mjs)只含 `session.open`、`session.await`、`events.next`、`attachments.receive`、`session.stop`。SDK 為每次任務產生獨立的 32 位元組隨機祕密。[Worker](../engine/session-controller.ts)保管本次權限、批次與固定圖片，承接同一套 LINEJS 同步與 SQLite 交易，沒有新增常駐服務、資料表或背景訂閱。
+- [來源核驗](../engine/attachment-preview.ts)連結帳號、聊天室、訊息、來源版本與記憶體快取摘要。解碼交由[獨立 Linux 程序](../native/jc-image.c)，接收輸入前套用 seccomp 與資源限制，位址空間上限 128 MiB，CPU 上限 4 秒，外層等待上限 5 秒。主程序確認輸出符合核准的摘要。[SDK](../automation/session.mjs)另驗回覆。[CLI](../automation/session-cli.mjs)管理控制終端和管線背壓。
+
+<a id="jc-112-profile"></a>
+
+### 安裝、profile 與回退
+
+**已切換的桌面**　透過原系統匣正常退出舊桌面，確認舊程序及 profile 的單例鎖均已釋放，再由原本的應用程式選單啟動。實際視窗回報 v1.12.0 與 1.3.25-jc.14，新執行檔持有同一 profile 的單例鎖。`~/.local/opt/liney-jc-current`、應用程式選單、既有登入啟動項、`liney-jc` 與 `liney` 均解析至 jc.14。維持原本的登入啟動選擇，未新設登入前服務。一般 `agent.sock` 存在，臨時 `agent-session.sock` 預設不存在。
+
+**原地保留的範圍**　安裝前、安裝後與新桌面啟動後，比對下列三個檔案系統物件的裝置號、inode 和權限，結果一致。繼續使用原系統金鑰圈。未透過測試程式打開私人聊天、匯出金鑰或另建私人 profile 快照。資料庫內容仍隨日常使用更新。舊程式和 DEB 可回退程式版本，無法把資料還原到某個時間點。搬移或另做備份前，先讀[加密資料復原說明](JC-PHASE-3.md)。
+
+| 位置 | 權限 | 保留目的 |
+| --- | --- | --- |
+| `~/.local/share/liney-jc-preview/` | 0700 | 原資料目錄和桌面狀態 |
+| `~/.local/share/liney-jc-preview/liney.sqlite` | 0600 | 原本機資料庫 |
+| `~/.config/liney-jc-preview/` | 0700 | 原設定目錄 |
+
+**切換前**　先停止臨時任務與工具寫入，核對待送、未決送出或結果不明的交付。從系統匣完整退出，確認沒有背景程序佔用這個 profile。單純關閉視窗可能只會縮到系統匣。不要刪除鎖檔，也不要讓兩版同時寫入。
+
+以下從 Liney-jc 根目錄執行。只適用這次保留的 ARM64 本機封裝與摘要，重建的檔案須重新驗證。兩個命令擇一，安裝器會更新受管的啟動路徑。已使用 v1.12.0 時無需再次安裝。
+
+~~~sh
+# 回退到 v1.11.0
+python3 scripts/jc-install-preview.py \
+  release-electron/rollback/LineyJC-Electron-Preview-1.3.25-jc.13-arm64.deb \
+  ae45523dd8345d705ef9733ef2035fbced9d276ca121b370d7260b25d6955ed5 \
+  --install-cli
+~~~
+
+~~~sh
+# 再次切換至 v1.12.0
+python3 scripts/jc-install-preview.py \
+  release-electron/rollback/LineyJC-Electron-Preview-1.3.25-jc.14-arm64.deb \
+  2bf3051abac2a8786728312334c410eefff202e72cd53a34e962258bcc5b1866 \
+  --install-cli
+~~~
+
+從應用程式選單重開，核對「設定 → 關於」、`liney-jc --version --json`、`liney --version --json`、`liney-jc doctor --json` 及原登入啟動項。doctor 的本機連線狀態只反映它實際檢查的項目，金鑰權限與遠端帳號狀態另行確認。若有舊版寫入風險或解鎖異常，先停用受影響功能並保留原目錄。
+
+**單次停用**　完全退出 v1.12.0 後，可從終端以 `~/.local/opt/liney-jc-current/liney-jc-preview --jc-disable-watch --jc-disable-images` 啟動。兩個參數可分開用，只影響本次程序。這兩個開關不撤銷既有金鑰，也不會變更登入啟動設定。
+
+<a id="jc-112-results"></a>
+
+### 驗收結果與仍需確認的條件
+
+2026-12-17 在 GX10 的 Ubuntu 24.04 ARM64，以 Node.js 24.22.0、Bun 1.4.4、Electron 45.7.0、LINEJS 3.6.14 和既有依賴鎖建置。本機 DEB 及其 SHA-256 見[回退指令](#jc-112-profile)。已逐檔比對安裝目錄和相同封裝的隔離安裝目錄，`app.asar` 的 SHA-256 為 `e103e1821de85318f21e598a692177cfe12aaedfbe5a06d138b11f060bbae8b5`。v1.11.0 舊目錄的檔案摘要複核一致。另保留 `release-electron/rollback/v1.12.0-arm64.cdx.json`，SBOM 含 427 個元件。同目錄的 `v1.12.0-arm64.verification.json` 保存安裝包、程式、SDK 及 SBOM 摘要，並列出各輪量測與待驗項目。這份紀錄的 SHA-256 為 `9c45bcfe0a6820d8a971402c665527e120d9b0aadfed0eb56782c925dcb9ecc3`。二進位封裝與本機證據檔留在 Git 忽略目錄。
+
+**到期回覆修正**　首次 15 分鐘閒置實測發現，桌面按時結束並標記 `ENDED`，SDK 同時截止，因而將正常結束報成 `GAP`。以 PTY 重現後調整 [SDK](../automation/session.mjs)。只對期限內已送出的 `events.next`，允許在原連線額外等最多 250 ms 來辨別結束狀態。單次總等待仍不超過 6 秒。逾時資料不交給回呼，不新增讀取、續期或重配。延遲結束、遲到資料和遺失回覆三個測試分別得到 0、6、6，後兩者沒有輸出事件。
+
+同一個本機預覽在對外發布前重新封裝。較早的候選包摘要為 `20d7be74c5fa7d1fd065db752e7f4cfc4bf5598423b3047d5b4b3591aa0f9671`，已與其 SBOM 保留在 `release-electron/rollback/candidates/` 下對應摘要的目錄。回退指令使用修正後的封裝。兩份隔離安裝逐檔比較只有 `resources/automation/session.mjs` 不同。在確認原檔摘要且沒有臨時任務後，以原子替換更新這個檔案。安裝器 `--stage-only` 及整個安裝目錄複核通過。桌面與 Worker 位元組未變，沿用同一程序。登入、讀取與桌面閒置量測取自這些未變的元件。臨時任務已使用修正後的 SDK 重測。
+
+**自動測試**　完整回歸 114 個檔案、553 項通過、0 項失敗、5,601 次斷言。版本表、契約生成檔、TypeScript、Vite、Worker、原生元件及封裝完整性檢查通過。lint 無錯誤，保留 18 項既有警告。Vite 仍有主程式區塊大小警告。下表依[原驗收矩陣](superpowers/specs/2026-12-17-jc-v1.12.0-design.md#verify112)列出已驗範圍，未列為實測的情形保留待驗。
+
+| 測項 | 實際驗證 | 證據範圍與限制 |
+| --- | --- | --- |
+| T01 相容 | [契約檢查](../scripts/jc-contracts.mjs)維持八個方法。已安裝套件的兩個匯出路徑通過 Node 匯入及 TypeScript 嚴格檢查。jc.13 與 jc.14 的 CLI 各以對方的服務讀取及建稿。 | [跨版檢查](../scripts/jc-headless-check.sh)使用隔離帳號。沒有接上真實 Agent。 |
+| T02 授權 | [狀態與協定測試](../tests/jc-session.test.ts)驗證金鑰隔離、錯碼三次、超時、錯用途、重複欄位、非法編碼與超長輸入。實際 Unix socket 驗證權限、符號連結、占用及取消。 | 有檢查目錄與 socket 擁有者。未以另一個 OS 帳號實測跨 UID 存取。 |
+| T03 來源 | 合成環境核對帳號切換、同 ID 不同室、隱藏、別名、長期授權變更、未讀及待送。監看開關兩種情境各觀察到一次原本的 `media.preview`，手動核對來源另一次。 | [Worker 測試](../tests/fixtures/jc-session-worker.js.inc)追蹤到臨時管道本身沒有額外呼叫 LINEJS。使用替身，不據此推論實際網路流量。 |
+| T04 提交 | 在隔離的 Electron 與 Worker 注入文字、圖片、重複事件、反向時間、編輯、歷史回填、本人回音，只送出兩筆連續通知。無可靠來源 ID 時回報缺口。另以 SQLite 暫時觸發器中止一次合成寫入，確認查無該筆、SDK 回報 GAP、無事件交付且可重新配對。 | 驗證本機交易及篩選，無法證明遠端推播無遺漏。 |
+| T05 續接 | [測試工具](../tests/jc-session-fixture.ts)涵蓋整批重送、錯誤游標、平行讀取、速率限制、29／31 秒、60 秒、128／129 筆、4,096／4,097 鍵與慢速消費。 | 邊界採可控時鐘。另實跑五分鐘負載及兩秒過載，數字見下表。 |
+| T06 停止 | [主程序測試](../tests/fixtures/jc-session-main.js.inc)驗證鎖屏、休眠、隱藏、撤權、遲到的原生核准及兩個停用開關。另在解碼中撤權、回覆前暫停並停止，檢查遲到結果及下一個任務。 | 系統事件與使用者選擇以注入方式模擬，未執行實機休眠與斷電。 |
+| T07 圖片 | [原生測試](../scripts/jc-image-check.py)通過隔離探測及 18 個合格案例，拒絕 16 個異常輸入。核對 EXIF 方向、尺寸、格式、截斷、尾隨資料、CRC、允許區塊和標記。舊快取、來源替換與跨室同 ID 均拒絕。 | 已核對輸出摘要。檔案格式檢查無法識別影像內容裡的私人資料。 |
+| T08 單次交付 | 實際 SDK 與 Unix socket 對照預覽和交付的 SHA-256。平行請求只有一個成功。截斷、摘要不合與管線斷開時不自動重取。 | 已寫出僅表示本機寫入完成，未驗證下游業務處理。 |
+| T09 CLI | [PTY 測試](../scripts/jc-session-cli-check.py)驗證 30 欄終端、無控制終端、一般檔案拒絕、JSONL、錯誤 JSON、PNG、EPIPE、重試與 Ctrl+C。 | 同時核對原始碼和封裝啟動器。使用固定測試資料。 |
+| T10 介面 | [Chromium 測試](../scripts/jc-preview-check.mjs)涵蓋三語、明暗色、320／390／620 px、200% 文字、鍵盤、模擬輸入法組字、雙擊、未存草稿和停止順序。Xvfb 上原始碼與安裝版的 Ctrl+A、C、X、V 均通過。 | 未完成真人讀屏、五人首次使用或實體觸控驗收。 |
+| T11 升降版 | [隔離升降版](../scripts/jc-upgrade-check.py)依 jc.13 → jc.14 → jc.13 → jc.14 執行，保留 30 個設定欄位、草稿第 2 版、工具來源、回覆目標、未讀、授權與撤銷狀態。安裝測試含衝突、重複安裝、移除 CLI、測試簽章及回退。 | Xvfb 一輪、Cage 無螢幕 Wayland 連續三輪，各使用獨立金鑰圈與合成資料。真實桌面只核對版本、啟動路徑、程序和 profile 物件。 |
+| T12 維運 | 登入畫面、Worker ping、sandbox、七項原生工具、CSP 違規數 0。鎖定及解鎖情境、無接收路徑時拒絕、已觀察輪詢可啟用、[離線加密測試](../scripts/jc-acceptance.py)通過。 | 零 IP socket 呼叫只適用該離線測試。尚未觀察真實帳號推播切換與已讀回條。 |
+
+**顯示環境**　[封裝測試](../scripts/jc-preview-package-check.sh)以 Xvfb 與 Cage 確認登入畫面及沙箱。Cage 使用 headless 後端，測試程序清除了 `DISPLAY` 並指定 `--ozone-platform=wayland`。初次重跑時，測試程序在合成視窗顯示前就開始配對，主程序按規格拒絕。後續測試先顯示視窗、等待可見且未最小化，再觸發操作。私有金鑰圈在合成顯示環境之前啟動，避免讓背景程序延誤測試結束。另以[開發版啟動測試](../scripts/jc-smoke.sh)核對原版資料隔離及臨時 profile 清理。開發版 Electron 使用隔離副本和系統已安裝的 sandbox，未停用沙箱。
+
+### 效能與資源量測
+
+- [登入可操作時間](../scripts/jc-preview-ready.py)使用兩版封裝各自的隔離解包副本，僅在測試版入口加量測點。Xvfb 下交替版本，各取 10 組新 profile 與相同目錄再次啟動。從程序啟動到 preload 可用且登入按鈕可操作的下一畫面，v1.11.0 → v1.12.0 的中位數分別為新目錄 180.5 → 179.5 ms、再啟動 179 → 187 ms。兩組變化均在 10% 預算內。無清除系統快取或登入真實帳號。
+- 未改動封裝的啟動檢查另各做 10 組。含固定等待和程序結束的中位數為新目錄 1,431.5 → 1,422 ms、再啟動 1,254.5 → 1,247 ms。這項時間包含測試開銷。
+- [讀取測試](../scripts/jc-cli-bench.ts)使用同一合成加密服務、20 室與 10,000 則訊息，先核對 8 路並行，再暖機及交錯執行 3 輪，每輪每個版本各 100 次。下表為各輪 p95，單位 ms。各項增幅都在 10% 以內。
+
+| 入口 | 第一輪 jc.13 → jc.14 | 第二輪 | 第三輪 |
+| --- | --- | --- | --- |
+| Bun SDK | 0.342 → 0.347 | 0.372 → 0.349 | 0.343 → 0.374 |
+| Node CLI | 37.98 → 38.16 | 38.36 → 38.57 | 37.13 → 38.82 |
+| Shell 啟動器 | 58.81 → 59.58 | 57.19 → 59.27 | 58.20 → 58.70 |
+
+| 項目 | 合成工作量與結果 |
+| --- | --- |
+| 通知延遲 | 每秒 10 筆共五分鐘，3,000／3,000 筆依序抵達，p95 為 241.7 ms，最大 255.7 ms。從 SQLite 寫入前到 SDK 回呼，涵蓋本機 Unix socket。同程序測試未含遠端網路及 Electron 的跨執行緒排程。 |
+| 自然到期 | 修正後以實際時鐘閒置 15 分鐘，含配對開銷共 900,007.5 ms。桌面回報 `ENDED`，SDK 回報 `ended`、處理 0 筆。已確認臨時 socket 消失且 Worker 不再持有該任務。 |
+| 過載 | 第一筆送達後暫停消費兩秒，持續每秒 100 筆。第 129 筆觸發 GAP，全部 201 筆仍可走正常入庫流程，SDK 回報曾有部分輸出。 |
+| 任務開關 | 連續準備、開啟、停止 100 次，逐次確認 socket 消失且 Worker 無任務。Node 可觀察的 pipe、server 和 timeout 資源數回到基準。未據此推論所有內部記憶體都已清零。 |
+| 預設關閉 | [桌面閒置測試](../scripts/jc-preview-idle.py)在隔離的 Xvfb 登入畫面各取 120 筆，每五秒取樣，共十分鐘。jc.13 → jc.14 平均 RSS 加總 668.26 → 668.75 MiB，單核 CPU 0.052% → 0.048%。各次採樣都沒有臨時端點或 `jc-image` 程序，結束時各有 8 個程序。RSS 可能重複計入共享頁。第一次未完成的六分鐘樣本已排除。 |
+| 通知閒置 | Node 測試程序各跑十分鐘，每五秒取樣共 120 次。修正後未開啟 → 已開啟平均 RSS 59.01 → 62.93 MiB，增加約 3.92 MiB。單核 CPU 0.0043% → 0.0575%，增加約 0.0532 個百分點。 |
+| 圖片處理 | 原生工具 50 個合成樣本的 p95 為 52.1 ms，最大 53.0 ms，峰值 RSS 41,844 KiB。另以 2,000 × 1,000 的合成 PNG 重複 50 次，準備及開通管道 p95 為 46.8 ms，核准後到 SDK 驗證完成 p95 為 3.00 ms。每次核對 1,280 × 640 輸出及摘要。兩組樣本不同，未含使用者審閱與畫面繪製時間。 |
+
+### 如何重跑
+
+以下命令從已建置的 Liney-jc 根目錄執行。使用該目錄的鎖定版本與本機測試套件。先備妥 Node、Bun、Xvfb、D-Bus 和 GNOME Keyring。待測程式依[建置流程](../.github/workflows/electron-react-preview.yml)產生。測試資料採人造聊天室。只在可信的封裝上使用解包及測試探針。
+
+~~~bash
+npm run jc:contracts
+npm run jc:version
+npm run lint
+bun test --timeout 30000
+python3 scripts/jc-image-check.py --bench
+python3 scripts/jc-session-cli-check.py
+~~~
+
+[通道測試](../tests/jc-session-fixture.ts)的快速路徑由一般回歸執行。以下各模式可獨立量測，完整依序執行需要約 40 分鐘。在受控的本機終端使用暫存目錄，不需要啟動實際桌面。
+
+~~~bash
+(
+  set -eu
+  dir=$(mktemp -d)
+  trap 'rm -f "$dir/session.mjs" && rmdir "$dir"' EXIT
+  bun build tests/jc-session-fixture.ts --target=node --outfile "$dir/session.mjs"
+  for mode in overload image load control idle expiry
+  do
+    printf 'Running %s\n' "$mode" >&2
+    node --no-warnings "$dir/session.mjs" "$mode"
+  done
+)
+~~~
+
+下例使用此次核對過的 ARM64 封裝。雙版本測試在暫存位置安裝及插入探針，使用合成 profile 和獨立金鑰圈。啟動測試讀取舊、新程式目錄，請保留兩個版本。Cage 測試採無螢幕 Wayland 後端並清除 DISPLAY。人工確認選項和鎖屏等事件仍由測試模擬。
+
+~~~bash
+old=release-electron/rollback/LineyJC-Electron-Preview-1.3.25-jc.13-arm64.deb
+new=release-electron/rollback/LineyJC-Electron-Preview-1.3.25-jc.14-arm64.deb
+sha=2bf3051abac2a8786728312334c410eefff202e72cd53a34e962258bcc5b1866
+sh scripts/jc-preview-package-check.sh "$new" "$sha"
+JC_CHECK_DRAFTS=1 JC_CHECK_SESSIONS=1 python3 scripts/jc-upgrade-check.py "$new" "$old"
+
+# 安裝 Cage 且有無螢幕後端時可單獨重跑 Wayland
+JC_CHECK_WAYLAND=1 sh scripts/jc-preview-package-check.sh "$new" "$sha"
+JC_CHECK_WAYLAND=1 JC_CHECK_DRAFTS=1 JC_CHECK_SESSIONS=1 \
+  python3 scripts/jc-upgrade-check.py "$new" "$old"
+
+a="$HOME/.local/opt/liney-jc-preview-1.3.25-jc.13/liney-jc-preview"
+b="$HOME/.local/opt/liney-jc-preview-1.3.25-jc.14/liney-jc-preview"
+xvfb-run -a python3 scripts/jc-preview-ready.py "$a" "$b"
+xvfb-run -a python3 scripts/jc-preview-idle.py "$a"
+xvfb-run -a python3 scripts/jc-preview-idle.py "$b"
+~~~
+
+**仍需獨立驗收**　ARM64 本機 Preview 已安裝並切換。AMD64 實機、實體 Wayland 桌面互動、真人讀屏與五人操作測試、實機休眠和斷電復原、冷開機交接、真實雙帳號已讀觀察仍待確認。驗證實帳前先限定帳號、測試室、時段和允許動作。本節僅列本機驗證結果。GitHub Actions 狀態須另按提交查核。未發布 npm 套件或簽署正式版本，版本表中的穩定版維持 v1.4.0。

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Liney JC v1.12.0 · 限時工具互動原型</title>
+<style>
+:root{color-scheme:light;--paper:#eff3f5;--panel:#fff;--ink:#162b39;--sub:#4d6270;--line:#d7e1e4;--soft:#f4f7f8;--go:#08734e;--go-ink:white;--light:#e5f5ef;--danger:#a4362b;--focus:#1162cd;--shadow:0 14px 36px #2137470a}
+:root.dark{color-scheme:dark;--paper:#10181d;--panel:#1a282f;--ink:#f1f7f9;--sub:#b3c5ce;--line:#3d515b;--soft:#22353e;--go:#7be6b0;--go-ink:#0b3623;--light:#153b32;--danger:#ffab9d;--focus:#91c1ff;--shadow:none}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 system-ui,"Noto Sans CJK TC",sans-serif;overflow-wrap:anywhere}
+main{container-type:inline-size;width:min(1080px,94%);margin:0 auto;padding:26px 0 42px}
+h1,h2,h3,p,pre{margin:0}h1{font-size:clamp(23px,3.2vw,32px);line-height:1.35;letter-spacing:.01em;margin:14px 0 8px}
+h2{font-size:19px}h3{font-size:16px}small,.meta{font-size:14px;color:var(--sub)}
+p+p{margin-top:6px}.tag{font-size:14px;color:var(--go);font-weight:700;letter-spacing:.04em}
+.bar,.actions,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.actions{justify-content:flex-start;gap:8px}.row{gap:16px}
+button,input{font:inherit;line-height:1.35;color:inherit;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--panel);min-height:44px;max-width:100%}
+button{font-size:15px;font-weight:600;cursor:pointer}button:disabled{cursor:default;color:var(--sub);background:var(--soft);border-style:dashed}
+button:hover:enabled{box-shadow:inset 0 0 0 1px var(--go)}
+button.go{border-color:var(--go);background:var(--go);color:var(--go-ink)}
+button.stop{border-color:var(--danger);color:var(--danger)}
+button.flat{border-color:transparent;background:transparent}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.layout{display:grid;grid-template-columns:minmax(0,620px) minmax(0,1fr);gap:22px;align-items:start;margin:22px 0}
+article,aside section,dialog{background:var(--panel);border-radius:20px;border:1px solid var(--line);box-shadow:var(--shadow);overflow:hidden;min-width:0}
+article header,article footer,aside section{padding:16px 20px}
+article header{border-bottom:1px solid var(--line)}article footer{border-top:1px solid var(--line)}
+.eye{width:22px;height:22px;color:var(--go);vertical-align:-4px;margin-right:6px}
+#room{padding:18px 20px 20px}.author{font-size:14px;color:var(--sub);margin:0 0 6px}
+.msg{padding:12px 15px;border-radius:3px 14px 14px 14px;background:var(--soft);width:fit-content;margin-bottom:12px}
+.poster{max-width:100%;width:300px;background:#113f45;color:#e3f5d3;position:relative;overflow:hidden;border-radius:12px;border:1px solid #30575b;padding:17px 18px}
+.poster b,.poster span{position:relative;display:block;z-index:1}
+.poster b{font-size:24px;letter-spacing:.06em;margin:10px 0}
+.poster span{font-size:13px;letter-spacing:.05em}
+.poster svg{position:absolute;right:0;bottom:0;width:45%;opacity:.75}
+.tools{margin-top:18px;border-top:1px solid var(--line);padding-top:16px}.tools>.bar{margin-bottom:12px}
+.tile{padding:15px 16px;border-radius:14px;background:var(--soft)}
+.tile p,.tile .actions{margin-top:9px}.tile h3{font-size:17px}.tile strong{color:var(--go)}
+.tile .poster{margin:12px 0}.tile label{display:block;margin-top:10px}
+input{width:100%;max-width:min(100%,210px);font:600 23px monospace;letter-spacing:.2em;margin:6px 0}
+#seconds,.timer{font-variant-numeric:tabular-nums;color:var(--go)}
+#notice:not(:empty){background:var(--light);border-left:4px solid var(--go);padding:12px 14px;margin-bottom:14px;border-radius:4px 10px 10px 4px}
+.terminal{background:#11242c;color:#e2f2ef;border:1px solid #274049;border-radius:18px;padding:18px}
+.terminal .meta{color:#bad0d9}.led{display:inline-block;border:2px solid #77dcb0;width:10px;height:10px;border-radius:50%;margin-right:8px}
+pre,code{font:14px/1.65 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+pre{min-height:110px;padding:14px 0 8px}#code{color:#a3f7c4;font:600 25px/1.6 monospace;letter-spacing:.18em}
+#ctl button{background:#23444c;color:#ebfaf9;border-color:#5e838b}
+aside{display:grid;gap:16px;min-width:0}aside section h2{margin-bottom:8px}
+aside .meta{margin-top:10px}aside p{font-size:15px}
+aside ol{color:var(--sub);font-size:15px;padding-left:22px;margin:8px 0}
+aside li+li{margin-top:6px}
+dialog{padding:22px;width:min(460px,94vw);max-height:90dvh;overflow-y:auto;color:var(--ink)}
+dialog::backdrop{background:#0817288a}dialog p{margin:12px 0 18px}
+button#ok{margin-left:auto}.muted{color:var(--sub)}[hidden]{display:none!important}
+@container(max-width:810px){.layout{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:860px){.layout{grid-template-columns:1fr}main{max-width:620px}.bar{gap:8px}#room,article header,article footer,aside section,.terminal{padding:14px}}
+@media(max-width:390px){.tile{padding:12px}button{padding:10px 11px}.poster{padding:12px}.poster b{font-size:20px}}
+</style>
+</head>
+<body>
+<main>
+<div class="bar"><span class="tag">Liney JC　／　v1.12.0 設計審查</span><div class="actions"><button class="flat" id="theme">深色模式</button><button id="reset">重新體驗</button></div></div>
+<h1>選擇這一次要交給工具的資料</h1>
+<p class="muted">離線互動原型 · 使用合成對話與模擬終端。所有操作只改變這個頁面，不會連線、寫檔或改動現有授權。</p>
+<div class="layout">
+<article aria-label="桌面預覽">
+<header class="bar"><h2 id="heading" tabindex="-1"><svg class="eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.5"/></svg><span id="title">研究小組 · 預覽</span></h2><button class="flat" id="close">關閉預覽</button></header>
+<div id="room">
+<div id="notice" role="status"></div>
+<div id="chat">
+<div class="author">小晴　14:10</div>
+<div class="msg">這是更新後的活動公告，請幫我核對日期。</div>
+<div id="poster"></div>
+<div class="actions" id="imageActions" style="margin-top:10px"><button data-do="image">交付這張預覽</button><small>只限這張圖片</small></div>
+</div>
+<div class="tools" id="tools"><div class="bar"><h3>工具權限</h3><span class="meta">長期授權 · 唯讀</span></div>
+<div id="stage" class="tile"></div></div></div>
+<footer class="bar" id="footer"><span class="tag">未讀 3</span><span class="meta">標為已讀（示意，未啟用）</span></footer>
+</article>
+<aside>
+<div class="terminal"><div class="bar"><strong><span class="led"></span>本機終端</strong><small class="meta">模擬 CLI</small></div><pre id="output"></pre><div id="code"></div><div class="actions" id="ctl"></div></div>
+<section><h2>試走流程</h2><ol><li>從預覽選擇通知或單張圖片，按「等待配對」。</li><li>在模擬終端啟動工具，將六位數字輸入桌面，核對後確認。</li><li>模擬新訊息、短暫斷線或圖片交付中斷，觀察桌面與工具各自能看到什麼。</li></ol>
+<div class="actions"><button id="lock">模擬鎖屏</button><button id="expire">模擬到期</button></div>
+<p class="meta">停止本次任務，舊的聊天室唯讀金鑰仍有效。真實工具收到的副本可能保留在工具端。</p></section>
+</aside>
+</div>
+<p class="meta">示意用的公告、配對碼、計時與輸出均為本機模擬。試用後可直接關閉分頁。</p>
+</main>
+<template id="art"><div class="poster" role="img" aria-label="合成公告，十二月二十四日，冬季讀書會，下午三點，圖書館二樓"><svg viewBox="0 0 140 150" aria-hidden="true"><g fill="none" stroke="#b9da77" stroke-width="1.4"><path d="M35 170Q30 30 140 28Q138 130 35 170M35 170L140 28M54 144L69 56M68 121L99 37M85 101L125 32M48 155L121 88M68 126L136 60"/><circle cx="105" cy="32" r="24" fill="#eabb71" stroke="none"/></g></svg><span>12 月 24 日　／　週四</span><b>冬季讀書會</b><span>15:00　圖書館二樓</span></div></template>
+<dialog id="confirm" aria-labelledby="ct" aria-describedby="desc"><h2 id="ct">研究小組</h2><p id="desc"></p><div class="actions"><button id="cancel" autofocus>取消</button><button id="ok" class="go">確認</button></div></dialog>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const art=$("art").innerHTML;
+const btn=(action,label,kind="")=>'<button class="'+kind+'" data-do="'+action+'">'+label+'</button>';
+let state="idle",purpose="",end=0,cap=0,watchEnd=0,attempts=0,n=0,code="",note="",last="",large=false;
+function clock(){
+ const seconds=Math.max(0,Math.ceil((end-Date.now())/1000));
+ return Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+}
+function remaining(){return '<span class="timer" id="seconds">'+clock()+'</span>'}
+function clearSession(message="",next="idle"){
+ if($("confirm").open)$("confirm").close();
+ state=next;note=message;end=cap=watchEnd=attempts=n=0;purpose=code=last="";large=false;
+ render();
+}
+function render(){
+ const image=purpose==="image",waiting=state==="armed"||state==="pair",hidden=["locked","closed"].includes(state);
+ $("title").textContent=hidden?"預覽已關閉":"研究小組 · 預覽";
+ $("close").hidden=hidden;$("footer").hidden=hidden;$("chat").hidden=hidden||image;
+ $("tools").firstElementChild.hidden=hidden;
+ $("imageActions").hidden=state!=="idle";$("poster").innerHTML=hidden||image?"":art;
+ $("notice").textContent=note;$("expire").disabled=!end;$("lock").disabled=hidden;
+ let stage="",out="等待桌面選擇用途。",ctl="";
+ if(hidden){
+  stage='<h3>'+(state==="locked"?"畫面已鎖定":"已離開聊天室預覽")+'</h3><p>本次配對與任務均已結束。</p><div class="actions">'+btn("reopen",state==="locked"?"模擬解鎖並重開":"重開預覽")+'</div>';
+  out="連線已關閉。";
+ }else if(state==="idle"){
+  stage='<h3>本次通知 · 未開啟</h3><p>讓本機工具知道何時有文字或圖片來訊。你可以隨時停止。</p><div class="actions">'+btn("watch","通知工具","go")+'</div>';
+  if(note)out="沒有進行中的任務。";
+ }else if(["preview","armed","pair"].includes(state)){
+  stage='<h3>'+ (image?"單次圖片交付":"限時來訊通知")+'</h3>';
+  if(image)stage+=art+'<div class="bar"><small>PNG · 960 × 480 · 82 KiB（示意）</small>'+btn("zoom",large?"縮小":"放大")+'</div><p>工具可以保存這張圖。請先核對姓名、證件或 QR code。只交付畫面上這張預覽。</p>';
+  else stage+='<p>最長 15 分鐘，只回報來訊時間點與順序。工具可以推知活動頻率，通知不含本文或姓名。</p>';
+  if(waiting){
+   stage+='<p><strong>等待配對　'+remaining()+'</strong></p><p>只輸入剛才親自啟動的本機工具所顯示的代碼。</p>';
+   out=image?"$ liney-jc attachments receive --stdout | local-image-consumer":"$ liney-jc events watch --jsonl";
+   if(state==="armed")ctl=btn("start","啟動模擬工具");
+   else{
+    out+="\n\n本次示意配對碼";
+    stage+='<label for="digits">六位配對碼</label><input id="digits" autocomplete="off" inputmode="numeric" maxlength="6" placeholder="000000" aria-describedby="err"><p role="alert" id="err"></p>';
+   }
+  }
+  stage+='<div class="actions">'+btn("stop","取消")+(waiting?(state==="pair"?btn("check","核對代碼","go"):""):btn("arm","等待配對","go"))+'</div>';
+ }else if(state==="watch"||state==="lost"){
+  stage='<h3>'+(state==="lost"?"工具連線中斷 · 保留 ":"通知中 · 剩餘 ")+remaining()+'</h3><p>已交付 '+n+' 筆通知。關閉預覽就會停止。</p><div class="actions">'+btn("stop","停止通知","stop")+'</div>';
+  out=state==="lost"?"連線中斷。等待續接。":last||"已配對。等待新訊息，尚未收到事件。";
+  ctl=state==="lost"?btn("resume","模擬續接")+btn("gap","模擬缺口"):btn("arrive","模擬新訊息")+btn("lost","模擬斷線");
+ }else if(state==="ready"){
+  stage='<h3>等待工具取用 · '+remaining()+'</h3>'+art+'<p>只允許取用一次。</p><div class="actions">'+btn("stop","停止交付","stop")+'</div>';
+  out="已配對。準備接收一張 PNG 預覽。";ctl=btn("take","模擬取用")+btn("unknown","模擬交付中斷");
+ }
+ $("stage").innerHTML=stage;
+ if(large&&$("stage").querySelector(".poster"))$("stage").querySelector(".poster").style.width="100%";
+ $("output").textContent=out;$("code").textContent=state==="pair"?code:"";$("ctl").innerHTML=ctl;
+ const target=state==="pair"?"#digits":state==="armed"?"#ctl button":state==="preview"?'[data-do="stop"]':"#stage button";
+ if(state!=="idle"||note)document.querySelector(target)?.focus();
+}
+function action(a){
+ if(a==="stop")return clearSession("本次任務已停止。長期唯讀授權仍有效。");
+ if(a==="reopen")return clearSession("已重開預覽，臨時任務沒有恢復。");
+ if(state==="idle"&&["watch","image"].includes(a)){
+  state="preview";purpose=a;note="";
+  if(a==="image"){end=cap=Date.now()+120000}
+ }else if(a==="zoom"){
+  large=!large;const poster=$("stage").querySelector(".poster");if(poster)poster.style.width=large?"100%":"300px";
+  document.querySelector('[data-do="zoom"]').textContent=large?"縮小":"放大";return;
+ }else if(state==="preview"&&a==="arm"){
+  state="armed";end=Math.min(cap||Infinity,Date.now()+60000);
+ }else if(state==="armed"&&a==="start"){
+  code=purpose==="image"?"038241":"617042";state="pair";
+ }else if(state==="pair"&&a==="check"){
+  if($("digits").value!==code){
+   if(++attempts>=3)return clearSession("代碼錯誤三次，本次配對已取消。");
+   $("err").textContent="代碼不符，還能核對 "+(3-attempts)+" 次。";$("digits").select();return;
+  }
+  const img=purpose==="image";
+  $("desc").textContent=img?"只交付剛才核對的這張預覽。工具收到後可以另存，停止授權無法收回副本。":"工具可以知道同一聊天室的來訊時間與順序。關閉預覽或鎖屏就會停止。";
+  $("ok").textContent=img?"只交付這張圖":"開始 15 分鐘通知";$("confirm").showModal();return;
+ }else if(state==="watch"&&a==="arrive"){
+  n++;last=JSON.stringify({seq:n,type:"message.arrived"});$("output").textContent=last;
+  $("stage").querySelector("p").textContent="已交付 "+n+" 筆通知。關閉預覽就會停止。";return;
+ }else if(state==="watch"&&a==="lost"){
+  state="lost";end=Math.min(watchEnd,Date.now()+30000);
+ }else if(state==="lost"&&a==="resume"){
+  state="watch";end=watchEnd;last="已續接。等待下一筆通知。";
+ }else if(state==="lost"&&a==="gap")return clearSession("通知有缺口，請回到預覽核對。已停止本次任務。");
+ else if(state==="ready"&&a==="take")return clearSession("已模擬寫出一張圖片，請在工具中核對。本次授權已用完。");
+ else if(state==="ready"&&a==="unknown")return clearSession("可能已交付，請先檢查工具。本次授權已用完，不會自動重送。");
+ else return;
+ render();
+}
+function expire(){if(end)clearSession(state==="lost"?"續接逾時，通知可能有缺口。":"本次操作已到期。如有需要請重新配對。")}
+$("ok").onclick=()=>{
+ if(state!=="pair"||!$("confirm").open)return;
+ if(Date.now()>=end)return expire();
+ $("confirm").close();code="";
+ if(purpose==="image"){state="ready";end=Math.min(cap,Date.now()+30000)}
+ else{state="watch";end=watchEnd=Date.now()+900000}
+ render();
+};
+$("cancel").onclick=()=>action("stop");
+$("confirm").oncancel=event=>{event.preventDefault();action("stop")};
+document.addEventListener("click",event=>{
+ const a=event.target.closest("[data-do]")?.dataset.do;
+ if(a){if(end&&Date.now()>=end)return expire();action(a)}
+});
+document.addEventListener("keydown",event=>{
+ if(event.key==="Escape"&&!$("confirm").open&&!event.isComposing&&!["idle","closed","locked"].includes(state))action("stop")
+});
+$("theme").onclick=()=>{$("theme").textContent=document.documentElement.classList.toggle("dark")?"淺色模式":"深色模式"};
+$("reset").onclick=()=>clearSession();
+$("expire").onclick=expire;
+$("lock").onclick=()=>clearSession("","locked");
+$("close").onclick=()=>clearSession("","closed");
+setInterval(()=>{if(!end)return;if(Date.now()>=end)expire();else if($("seconds"))$("seconds").textContent=clock()},250);
+render();
+</script>
+</body>
+</html>
