@@ -365,6 +365,8 @@ python3 scripts/jc-install-preview.py \
 
 *隔離測試以合成訊息呈現兩份文字。選好內容後仍須另行儲存或確認送出。*
 
+[英文版草稿比對圖解](../README.md#draft-review)中的 **Keep my text** 對應「保留我的文字」，**Save and take over** 對應「儲存並接手」。
+
 圖中是實作後的 React 預覽，使用模擬 bridge 和虛構訊息。比較完成前，「儲存並接手」與「確認送出」均停用。右下角「標為已讀」仍是另一個操作。
 
 ### 實作與設計差異
@@ -443,6 +445,19 @@ GX10 已由原來的桌面選單啟動 v1.12.0。桌面沿用原 profile。兩�
 ![合成聊天室的英文預覽，底部顯示剩餘時間、已寫出筆數與停止通知按鈕](images/jc-session-watch.png)
 
 *介面範例使用合成對話與模擬狀態。下方的「停止通知」只結束這次任務。*
+
+<a id="preview-evidence"></a>
+
+#### 如何辨認兩種倒數
+
+[README 的兩個畫面](../README.md#temporary-access)分別顯示不同任務。先看聊天室名稱，再看按鈕，確認目前可以停止通知或取消圖片配對。
+
+| 畫面 | 判讀方式 |
+| --- | --- |
+| [限時通知](images/jc-watch-controls.png) | **Stop notifications** 表示通知進行中。**Written 3** 是桌面已寫出的通知筆數，工具是否已處理完畢仍需由接收端確認。 |
+| [圖片核對](images/jc-image-review.png) | **Start pairing** 表示仍在核對單張 PNG。倒數限制這次核對時間，工具取得副本後可自行保存。 |
+
+圖解擷取自 [v1.11.0 的 React 介面](https://github.com/JasonLn0711/Liney-jc/tree/d91e62a1436f200ee68408eaf4f1f493e0a27523/src/components)與 [v1.12.0 的 React 介面](https://github.com/JasonLn0711/Liney-jc/tree/82cd4c40251f28e584e8a8de1ce556a959355d0c/src/components)，使用合成對話和模擬的桌面回覆。一般與窄版圖解只呈現操作狀態。通道、圖片隔離與撤銷的測試範圍見[驗收紀錄](#jc-112-results)，語言選擇見 [Rust 與資安評估](superpowers/specs/2026-12-17-jc-v1.12.0-design.md#rust-review)。
 
 ### 先決定這次要交給工具什麼
 
