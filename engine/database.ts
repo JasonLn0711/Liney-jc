@@ -1,3 +1,4 @@
+import {draftText, parameters, operation, project, resultFor} from "../automation/contract.mjs";
 import {stickerUrlFromRaw} from "./sticker";
 import {LocalHistory} from "./local-history";
 import {createHash, randomBytes, randomUUID} from "node:crypto";
@@ -1739,7 +1740,11 @@ export class LineyDatabase {
     return { ...chat, chatId, messages };
   }
 
-  review(account: string, chatId: string, action: string, params: Record<string, unknown>, agent = false) {
+  review(account: string, chatId: string, action: string, params: Record<string, unknown>) {
+    return this.transactionResult(() => this.reviewInTransaction(account, chatId, action, params, false), action==="preview.get" || action==="drafts.outcome");
+  }
+
+  private reviewInTransaction(account: string, chatId: string, action: string, params: Record<string, unknown>, agent: boolean) {
     const room = this.preview(account, chatId, 100,!agent && action==="preview.get");
     const grant = this.db.query("SELECT digest, scope FROM agent_grants WHERE account_id=? AND chat_id=?")
       .get(account, chatId) as {digest:string;scope:string} | null;
@@ -1756,20 +1761,36 @@ export class LineyDatabase {
     }
     const drafts = this.db.query("SELECT id, text, reply_to AS replyTo, revision, owner FROM reply_drafts WHERE account_id=? AND chat_id=? ORDER BY rowid")
       .all(account, chatId) as Array<{id:string;text:string;replyTo:string|null;revision:number;owner:string}>;
+    if (!agent && action === "drafts.outcome") {
+      const pending = this.getOutbox(account, String(params.id));
+      if (pending?.chatId === chatId) return {state: pending.status};
+      const saved = drafts.find(d => d.id === params.id);
+      if (saved) return {state:"draft", revision:saved.revision};
+      return {state:"unknown"};
+    }
     const visible = drafts.filter(d => !agent || d.owner === grant?.digest)
-      .map(({id,text,replyTo,revision}) => ({id,text,replyTo,revision,chatId}));
+       .map(({id,text,replyTo,revision,owner}) => {
+        const draft = project("Draft", {id,text,replyTo,revision,chatId});
+        return agent ? draft : {...draft, source:owner === "" ? "desktop" :
+          owner === grant?.digest ? "tool" : owner ? "previous" : "unknown"};
+      });
     if (!agent && action === "preview.get") return {...room, drafts:visible, scope:grant?.scope ?? "off"};
     if (action === "drafts.list") return visible;
     const existing = visible.find(d => d.id === params.id);
     if (action === "drafts.show" && existing) return existing;
     if (agent && grant?.scope !== "draft") throw new Error("Draft permission required");
     if (action !== "drafts.create" && (!existing || existing.revision !== params.revision)) throw new Error("Refresh draft");
+    const match = "account_id=? AND chat_id=? AND id=? AND revision=? AND owner=?";
+    const expected = [account,chatId,existing?.id,existing?.revision,drafts.find(d=>d.id===existing?.id)?.owner];
+    const checkChange = () => {
+      if (this.db.query("SELECT changes() AS n").get().n !== 1) throw Error("Refresh draft");
+    };
     if (action === "drafts.discard" && existing) {
-      this.db.query("DELETE FROM reply_drafts WHERE account_id=? AND id=?").run(account, existing.id);
+      this.db.query("DELETE FROM reply_drafts WHERE "+match).run(...expected);
+      checkChange();
       return {discarded:true};
     }
-    const text = typeof params.text === "string" ? params.text.trim() : "";
-    if (!text || text.length > 5000 || text.includes("\0")) throw new Error("Invalid text");
+    const text = draftText(params.text);
     if (action === "drafts.create") {
       if (drafts.length >= 20) throw new Error("Draft limit");
       const replyTo = params.replyTo ?? null;
@@ -1780,50 +1801,45 @@ export class LineyDatabase {
       return {chatId,id,text,replyTo,revision:1};
     }
     if (action === "drafts.update" && existing) {
-      this.db.query("UPDATE reply_drafts SET text=?,owner=?,revision=revision+1 WHERE account_id=? AND id=?")
-        .run(text, agent ? grant!.digest : "", account, existing.id);
-      return {...existing,text,revision:existing.revision+1};
+      if (existing.replyTo && !room.messages.some(m => m.id===existing.replyTo && !m.unsent))
+        throw Error("Original no longer available");
+      this.db.query("UPDATE reply_drafts SET text=?,owner=?,revision=revision+1 WHERE "+match)
+        .run(text, agent ? grant!.digest : "", ...expected);
+      checkChange();
+      return {...existing,text,revision:existing.revision+1,...(agent?{}:{source:"desktop"})};
     }
     throw new Error("Unknown action");
   }
 
   automate(account: string, request: any) {
+    const {method,params} = request ?? {};
+    const op = operation(method);
+    const input = parameters(method,params);
+    return this.transactionResult(() => resultFor(method,
+      this.authorizedOperation(account, request, input)), !op.writing);
+  }
+
+  private authorizedOperation(account: string, request: any, p: Record<string,any>) {
     if (request?.version !== 1 || !Array.isArray(request.tokens) || !request.tokens.length || request.tokens.length > 64)
       throw new Error("Denied");
     const rooms = new Set<string>();
     for (const token of request.tokens) {
       if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) throw new Error("Denied");
-      const row = this.db.query("SELECT chat_id FROM agent_grants WHERE account_id=? AND digest=?")
+      const row = this.db.query("SELECT chat_id FROM agent_grants WHERE account_id=? AND digest=? AND scope IN ('read','draft')")
         .get(account, createHash("sha256").update(token).digest("hex")) as {chat_id:string}|null;
       if (row) rooms.add(row.chat_id);
     }
     for (const hidden of this.listHiddenItems(account, "chat")) rooms.delete(hidden.id);
     if (!rooms.size) throw new Error("Denied");
-    const {method, params:p} = request;
-    if (!p || typeof p !== "object" || Array.isArray(p)) throw new Error("Invalid params");
-    const fields: Record<string, string[]> = {
-      "chats.list": ["unreadOnly"],
-      "messages.search": ["chatId", "query"],
-      "messages.list": ["chatId", "limit"],
-      "drafts.list": ["chatId"],
-      "drafts.show": ["chatId", "id"],
-      "drafts.create": ["chatId", "text", "replyTo"],
-      "drafts.update": ["chatId", "id", "revision", "text"],
-      "drafts.discard": ["chatId", "id", "revision"],
-    };
-    if (typeof method !== "string" || !Object.hasOwn(fields, method) ||
-        Object.keys(request).some(k => !["version", "tokens", "method", "params"].includes(k)) ||
-        Object.keys(p).some(k => !fields[method].includes(k)) ||
-        (p.unreadOnly !== undefined && typeof p.unreadOnly !== "boolean") ||
-        (p.replyTo !== undefined && (typeof p.replyTo !== "string" || !p.replyTo)) ||
-        (p.revision !== undefined && (!Number.isSafeInteger(p.revision) || p.revision < 1)))
-      throw new Error("Invalid request");
+    const {method} = request;
+    if (Object.keys(request).some(k=>!["version","tokens","method","params"].includes(k))) throw Error("Invalid request");
+    // Set iteration + stable sort preserve first grant order for equal timestamps.
     if (method === "chats.list") return [...rooms].map(id => {
       const {name,kind,unread,latest} = this.preview(account,id,1);
       return {id,name,kind,unread,latest};
     }).filter(c => !p.unreadOnly || c.unread > 0).sort((a,b) => b.latest-a.latest);
     if (method === "messages.search") {
-      if (typeof p.query !== "string" || !p.query.trim() || (p.chatId !== undefined && !rooms.has(p.chatId))) throw new Error("Invalid search");
+      if (p.chatId !== undefined && !rooms.has(p.chatId)) throw new Error("Invalid search");
       return [...rooms].filter(id => !p.chatId || p.chatId === id).flatMap(chatId =>
         this.searchMessages(account,chatId,p.query,100,true).map(m => ({...m,chatId})))
         .sort((a,b) => b.createdTime-a.createdTime).slice(0,100);
@@ -1831,25 +1847,32 @@ export class LineyDatabase {
     if (!rooms.has(p.chatId)) throw new Error("Denied");
     if (method === "messages.list") {
       const limit = p.limit ?? 50;
-      if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Invalid limit");
       return this.preview(account,p.chatId,limit).messages;
     }
-    if (typeof method !== "string" || !method.startsWith("drafts.")) throw new Error("Denied");
-    return this.review(account,p.chatId,method,p,true);
+    if (!method.startsWith("drafts.")) throw new Error("Denied");
+    return this.reviewInTransaction(account,p.chatId,method,p,true);
   }
 
   approveDraft(account: string, record: OutboxRecord, revision: number) {
-    this.transaction(() => {
+    return this.transactionResult(() => {
       const draft = this.db.query("SELECT reply_to FROM reply_drafts WHERE account_id=? AND chat_id=? AND id=? AND revision=?")
         .get(account,record.chatId,record.localId,revision) as {reply_to:string|null}|null;
       if (!draft || (draft.reply_to ?? undefined) !== record.relatedMessageId) throw new Error("Refresh draft");
+      if (!this.db.query("SELECT 1 FROM chats WHERE account_id=? AND chat_id=? AND kind=?")
+          .get(account, record.chatId, record.kind)) throw Error("Room unavailable");
       if (draft.reply_to) {
         const original = this.getMessage(account,record.chatId,draft.reply_to);
-        if (!original || original.unsent || this.isMessageHidden(account,record.chatId,record.kind,draft.reply_to))
+        if (!original || original.unsent || original.status !== "sent" || this.isMessageHidden(account,record.chatId,record.kind,draft.reply_to))
           throw new Error("Original no longer available");
       }
-      this.saveOutbox(account,record);
-      this.db.query("DELETE FROM reply_drafts WHERE account_id=? AND id=?").run(account,record.localId);
+      if (this.getOutbox(account, record.localId)) throw Error("Already queued");
+      draftText(record.text);
+      this.db.query("DELETE FROM reply_drafts WHERE account_id=? AND chat_id=? AND id=? AND revision=?")
+        .run(account,record.chatId,record.localId,revision);
+      if(this.db.query("SELECT changes() AS n").get().n!==1) throw Error("Refresh draft");
+      const approved={...record,fingerprint:"draft:"+record.fingerprint};
+      this.saveOutbox(account,approved);
+      return approved;
     });
   }
 
@@ -2221,8 +2244,8 @@ export class LineyDatabase {
     this.db.close();
   }
 
-  private transactionResult<T>(fn: () => T): T {
-    this.db.exec("BEGIN IMMEDIATE");
+  private transactionResult<T>(fn: () => T, readOnly = false): T {
+    this.db.exec(readOnly ? "BEGIN" : "BEGIN IMMEDIATE");
     try {
       const result = fn();
       this.db.exec("COMMIT");

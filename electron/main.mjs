@@ -380,7 +380,7 @@ function releaseFiles() {
 powerMonitor.on("lock-screen", releaseFiles);
 function isTrustedSender(event) {
   const frameUrl = event?.senderFrame?.url || "";
-  return isPermittedNavigation(frameUrl, devUrl);
+  return !!event?.senderFrame && event.senderFrame === event.sender?.mainFrame && isPermittedNavigation(frameUrl, devUrl);
 }
 
 /**
@@ -734,7 +734,12 @@ app.whenReady().then(async()=>{
   if (!primaryInstance) return;
   if (!runtime.temporary) {
     try {
-      const server=serveAutomation(stateDir,params=>requestEngine("jc.internal.agent",params));
+      const server=serveAutomation(stateDir,async params=>{
+        if(historyLocked) throw Object.assign(Error("Locked"),{code:"JC_REJECTED"});
+        const result=await requestEngine("jc.internal.agent",params);
+        if(historyLocked) throw Error("Locked");
+        return result;
+      });
       automationServer = server;
       app.once("before-quit",()=>server.close());
     } catch { console.warn("Local automation requires a private profile"); }
@@ -816,10 +821,13 @@ app.whenReady().then(async()=>{
   handleIpc("liney:engine:request",async(_event,method,params,timeout)=>{
     if (typeof method !== "string" || method.startsWith("jc.internal.")) throw new Error("Private engine method");
     if (method === "auth.logout") releaseFiles();
-    if(method.startsWith("localhistory.")){
+    if(method.startsWith("localhistory.") || method.startsWith("drafts.") ||
+       ["preview.get","access.set","chat.mark_read","chat.markRead"].includes(method) ||
+       (method==="message.send" && params?.draftRevision!==undefined)){
       const allowed=()=>!historyLocked && windows.get("main")?.webContents===_event.sender && powerMonitor.getSystemIdleState(300)!=="locked";
       if(!allowed())throw Error("Locked");
       await ensureEngine();
+      if(!allowed())throw Error("Locked");
       const result=await requestEngine(method,params,timeout);
       if(!allowed())throw Error("Locked");
       return result;

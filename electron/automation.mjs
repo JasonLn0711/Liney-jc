@@ -21,11 +21,16 @@ export function serveAutomation(dir, dispatch) {
       if (!input.includes("\n")) return;
       socket.pause();
       socket.removeAllListeners("data");
+      let dispatched=false;
       try {
-        const result = await dispatch(JSON.parse(input));
+        if (input.indexOf("\n") !== input.length-1) throw Error();
+        const request=JSON.parse(input);
+        dispatched=true;
+        const result = await dispatch(request);
         socket.end(JSON.stringify({ ok: true, version: 1, result }) + "\n");
-      } catch {
-        socket.end('{"ok":false,"version":1,"error":"Request denied or unavailable"}\n');
+      } catch (error) {
+        const outcome = !dispatched || error?.code === "JC_REJECTED" ? "rejected" : "unknown";
+        socket.end(JSON.stringify({ok:false,version:1,error:"Request denied or unavailable",outcome})+"\n");
       }
     });
   });

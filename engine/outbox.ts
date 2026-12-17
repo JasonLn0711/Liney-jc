@@ -94,3 +94,20 @@ export function outboxToMessage(record: OutboxRecord): {
     status: record.status,
   };
 }
+
+// A lost acknowledgement is not proof of non-delivery. Keep approved drafts
+// available for reconciliation, without changing retries for ordinary sends.
+export function requiresDraftReconciliation(record: OutboxRecord): boolean {
+  return record.fingerprint.startsWith("draft:") && (record.status==="unknown" || record.status==="sending");
+}
+
+export async function resumeRecord(
+  current: OutboxRecord,
+  reconcile: (record:OutboxRecord)=>Promise<string|undefined>,
+  dispatch: (record:OutboxRecord)=>Promise<unknown>,
+): Promise<void> {
+  if(current.status === "unknown" || current.status === "sending"){
+    if(await reconcile(current) || requiresDraftReconciliation(current)) return;
+  } else if(current.status !== "queued") return;
+  await dispatch({...current,status:"queued",nextAttemptAt:undefined});
+}

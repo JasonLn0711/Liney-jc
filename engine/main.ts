@@ -70,6 +70,8 @@ import {
 } from "./secure-storage";
 import {
   echoMatches,
+  requiresDraftReconciliation,
+  resumeRecord,
   isRetryableError,
   isUncertainSendError,
   messageFingerprint,
@@ -908,7 +910,7 @@ async function activateAccount(profile: any): Promise<{ changed: boolean; migrat
     ownedStickerCache = null;
     stickerCatalogCache.clear();
   }
-  if(next!==previous)emit({type:"event.history.lock"});
+  if(next!==previous)emit({type:"event.history.lock",accountChanged:true});
   ACCOUNT_ID = next;
   return { changed: next !== previous, migrated };
 }
@@ -6092,11 +6094,13 @@ async function sendMediaOutbox(record: OutboxRecord): Promise<unknown> {
 }
 
 async function reconcileUnknownOutbox(record: OutboxRecord): Promise<string | undefined> {
+  const account=ACCOUNT_ID;
   record = { ...record, chatId: canonicalTalkChatId(record.chatId, record.kind) };
   const list = record.kind === "openchat"
     ? await fetchOpenChatMessagesNormalized(record.chatId, 100)
     : await fetchTalkMessagesWithFallback(record.chatId, 100);
-  const matches = list.filter((message) => echoMatches(record, {
+  if (account !== ACCOUNT_ID) throw Error("Account changed");
+  const matches = list.filter((message) => message.isMine && message.id && echoMatches(record, {
     chatId: record.chatId,
     kind: record.kind,
     contentType: Number(message.contentType ?? 0),
@@ -6131,19 +6135,21 @@ async function reconcileUnknownOutbox(record: OutboxRecord): Promise<string | un
 }
 
 async function resumePendingOutbox(): Promise<void> {
-  const pending = database.listPendingOutbox(ACCOUNT_ID);
+  const account=ACCOUNT_ID;
+  const pending = database.listPendingOutbox(account);
   if (!pending.length || !client) return;
   await runPool(pending, 2, async (record) => {
     try {
-      const current = database.getOutbox(ACCOUNT_ID, record.localId);
+      if (account !== ACCOUNT_ID) return;
+      const current = database.getOutbox(account, record.localId);
       if (!current) return;
-      if (current.status === "unknown" || current.status === "sending") {
-        const reconciled = await reconcileUnknownOutbox(current);
-        if (reconciled) return;
-      }
-      const retryRecord = { ...current, status: "queued" as const, nextAttemptAt: undefined };
-      if (retryRecord.contentType > 0) await sendMediaOutbox(retryRecord);
-      else await sendOutbox(retryRecord);
+      await resumeRecord(current,reconcileUnknownOutbox,async retry=>{
+        if (account !== ACCOUNT_ID) return;
+        const latest=database.getOutbox(account, retry.localId);
+        if (!latest || latest.status!==current.status || latest.attempts!==current.attempts) return;
+        if (retry.contentType > 0) await sendMediaOutbox(retry);
+        else await sendOutbox(retry);
+      });
     } catch {
       // A broken queued item must not block the rest of the outbox. The send
       // helpers persist the current state and emit the retryable failure.
@@ -6702,7 +6708,7 @@ async function handle(request: any) {
     return;
   }
 
-  if (["drafts.rooms","preview.get","access.set","drafts.discard","drafts.update","drafts.create","jc.internal.agent"].includes(method)) {
+  if (["drafts.rooms","preview.get","drafts.outcome","access.set","drafts.discard","drafts.update","drafts.create","jc.internal.agent"].includes(method)) {
     try {
       if (ACCOUNT_ID === "signed-out" || store.persistenceMode === "locked") throw new Error("Profile unavailable");
       const params = request.params ?? {};
@@ -6714,7 +6720,10 @@ async function handle(request: any) {
       const action = method === "jc.internal.agent" ? params.method : method;
       if (["drafts.create","drafts.update","drafts.discard"].includes(action))
         emit({type:"event.drafts.updated",chatId:params.params?.chatId ?? params.chatId});
-    } catch (error) { replyError(id,error); }
+    } catch (error) {
+      if(method==="jc.internal.agent") emit({id,ok:false,error:{code:"JC_REJECTED",message:"Access denied or unavailable"}});
+      else replyError(id,error);
+    }
     return;
   }
 
@@ -7935,7 +7944,7 @@ async function handle(request: any) {
       const contentMetadata = mentionContentMetadata(request?.params?.contentMetadata);
       if (!chatId || !text.trim()) throw new Error("chatId and text are required");
       if (database.getOutbox(ACCOUNT_ID, localId)) throw new Error("a message with this localId already exists");
-      const record: OutboxRecord = {
+      let record: OutboxRecord = {
         localId,
         chatId,
         kind,
@@ -7958,7 +7967,8 @@ async function handle(request: any) {
         relatedMessageId,
       };
       if (request.params.draftRevision !== undefined) {
-        database.approveDraft(ACCOUNT_ID,record,request.params.draftRevision);
+        if (ACCOUNT_ID==="signed-out" || store.persistenceMode==="locked") throw Error("Profile unavailable");
+        record=database.approveDraft(ACCOUNT_ID,record,request.params.draftRevision);
         emit({type:"event.drafts.updated",chatId});
       }
       else database.saveOutbox(ACCOUNT_ID, record);
@@ -8215,13 +8225,14 @@ async function handle(request: any) {
       if (!localId) throw new Error("localId is required");
       const record = database.getOutbox(ACCOUNT_ID, localId);
       if (!record) throw new Error("outbox message not found");
-      if (record.status === "unknown") {
+      if (record.status === "unknown" || requiresDraftReconciliation(record)) {
         const reconciled = await reconcileUnknownOutbox(record);
         if (reconciled) {
           emit({ id, ok: true, result: { reconciled: true, serverId: reconciled }, localId });
           return;
         }
       }
+      if (requiresDraftReconciliation(record)) throw Error("Check transmission before resending");
       const retryRecord = { ...record, status: "queued" as const, nextAttemptAt: undefined };
       const result = record.contentType > 0
         ? await sendMediaOutbox(retryRecord)
