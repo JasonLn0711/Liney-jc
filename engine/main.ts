@@ -1,4 +1,6 @@
 import { bindClientStorage, createTemporaryQrStorage, E2EE_KEYCHAIN_REFRESH_MESSAGE, getTargetProfiles, LineJsAdapter, MISSING_E2EE_KEY_MESSAGE, parseE2EEKeyData, type LineClient, type LineyPollingSession, type TalkSyncCursor } from "./linejs/adapter";
+import { SessionController } from "./session-controller";
+import { imageSource, PreviewBindings } from "./attachment-preview";
 import { AuthDiagnostics } from "./auth-diagnostics";
 import { attachAuthEvents } from "./auth-events";
 import { authErrorCode, authErrorSummary, isDefinitiveAuthFailure, isNetworkFailure, isTransientAuthFailure, redactLineErrorPayloads } from "./auth-errors";
@@ -143,6 +145,7 @@ let authGeneration = 0;
 let listenerAbort: AbortController | null = null;
 let currentProfile: any = null;
 let pushHealthy = false;
+let talkPollObserved = false;
 let pushConnectedSince = 0;
 let pushFallbackNotBefore = 0;
 const mediaPreviewCache = new Map<string, string>();
@@ -514,11 +517,13 @@ function forgetOwnedSticker(packageId: string, stickerId: string): void {
   stickerCatalogCache.remove(packageId, stickerId);
 }
 
+let sessionEvents: ((event: Record<string, unknown>) => void) | undefined;
 function emit(payload: unknown) {
   const value = payload && typeof payload === "object" && !Array.isArray(payload)
     ? (() => {
       const record = payload as Record<string, unknown>;
       if (typeof record.type === "string" && record.id === undefined) {
+        sessionEvents?.(record);
         const { type, ...eventPayload } = record;
         return { type, version: PROTOCOL_VERSION, payload: eventPayload };
       }
@@ -551,6 +556,25 @@ function unlockProfile() {
   return openProfile(stateDir, credentialNamespace, null);
 }
 let { database, media: protectedMedia } = unlockProfile();
+const previewBindings = new PreviewBindings(mediaPreviewCache, source =>
+  ACCOUNT_ID === source.account ? database.sessionImage(source.account, source.chatId, source.messageId) : null);
+const toolSessions = new SessionController(
+  () => parentPort && !temporarySession && store.persistenceMode === "wallet" && ACCOUNT_ID !== "signed-out"
+    ? { account: ACCOUNT_ID, database, canWatch: !!client && !!listenerAbort && !listenerAbort.signal.aborted && (pushHealthy || talkPollObserved) }
+    : null,
+  previewBindings,
+  state => parentPort?.postMessage({ sessionUpdate: state }),
+);
+sessionEvents = event => {
+  if (!toolSessions.active) return;
+  if (event.type === "auth.persistence" && event.mode !== "wallet") toolSessions.stop("REVOKED");
+  if (event.source === "talk" && (event.type === "event.message.removed" || event.type === "event.message.unsent"))
+    toolSessions.invalidate(String(event.chatId), String(event.messageId));
+  if ((event.type === "event.transport.error" && String(event.transport).startsWith("talk"))
+    || (event.type === "event.transport" && event.transport === "line" && event.error)
+    || (event.type === "event.message.error" && String(event.source).startsWith("talk"))
+    || (event.type === "event.message.persistence_error" && event.source === "talk")) toolSessions.gap();
+};
 function historyWarning(account:string){
   if(account===ACCOUNT_ID)emit({type:"event.history.capacity"});
 }
@@ -758,6 +782,7 @@ function retryWallet() {
  * local history readable. Used by both logout and a remote session end.
  */
 async function resetSessionState(reason: string): Promise<void> {
+  toolSessions.stop("REVOKED");
   database.revokeAgents(ACCOUNT_ID);
   authGeneration += 1;
   cancelCredentialRetry();
@@ -777,6 +802,7 @@ async function resetSessionState(reason: string): Promise<void> {
   mediaWorker.cancelAll();
   client = null;
   currentProfile = null;
+  previewBindings.clear();
   mediaPreviewCache.clear();
   messageMediaSourceCache.clear();
   preSyncedMessages.clear();
@@ -886,12 +912,14 @@ async function activateAccount(profile: any): Promise<{ changed: boolean; migrat
     }
   }
   if (next !== previous) {
+    toolSessions.stop("REVOKED");
     listenerAbort?.abort();
     listenerAbort = null;
     syncCoordinator?.cancel();
     invalidateChatListRefreshes();
     mediaWorker.cancelAll();
     await callManager.stop("account-switched").catch(() => undefined);
+    previewBindings.clear();
     mediaPreviewCache.clear();
     await videoCache.clear();
     messageMediaSourceCache.clear();
@@ -1170,10 +1198,10 @@ async function resolveMessageMediaRaw(messageId: string, isSquare: boolean, chat
   return raw;
 }
 
-async function fetchMessageMediaBlob(messageId: string, isSquare: boolean, chatId?: string, full = false): Promise<{ blob: Blob; cacheable: boolean }> {
+async function fetchMessageMediaBlob(messageId: string, isSquare: boolean, chatId?: string, full = false, boundRaw?: any): Promise<{ blob: Blob; cacheable: boolean }> {
   if (!client) throw new Error("not authenticated");
-  const raw = await resolveMessageMediaRaw(messageId, isSquare, chatId);
-  const metadata = messageContentMetadata(raw);
+  const raw = boundRaw ?? await resolveMessageMediaRaw(messageId, isSquare, chatId);
+  const metadata = boundRaw ? {} : messageContentMetadata(raw);
   const contentType = contentTypeCode(raw?.contentType);
 
   // Some generations of LINE messages carry signed OBS URLs directly.
@@ -1267,6 +1295,29 @@ async function fetchMessageMediaBlob(messageId: string, isSquare: boolean, chatI
   }
 
   throw new Error(`LINE media object ${messageId} is unavailable`);
+}
+
+// Only a separate, user-initiated desktop load can establish new provenance.
+// Never trust a bare media cache key or recover a source during tool access.
+async function loadVerifiedImage(chatId: string, messageId: string) {
+  const account = ACCOUNT_ID;
+  const active = client;
+  const m = database.sessionImage(account, chatId, messageId);
+  const raw: any = m?.raw;
+  const key = "talk:" + messageId;
+  if (!active || !m || !parentPort || temporarySession || store.persistenceMode !== "wallet"
+    || !raw || String(raw.id) !== messageId || contentTypeCode(raw.contentType) !== 1
+    || !midString(raw.from) || !midString(raw.to) || chatKindFor(chatId, false) !== m.kind
+    || talkChatId(raw, {}, !!m.isMine, midString(raw.from), midString(raw.to)) !== chatId)
+    throw Error("Preview unavailable");
+  const source = imageSource(account, m, key);
+  const fetched = await fetchMessageMediaBlob(messageId, false, chatId, false, raw);
+  const dataUrl = await blobToDataUrl(fetched.blob);
+  const latest = database.sessionImage(account, chatId, messageId);
+  if (active !== client || ACCOUNT_ID !== account || !latest || imageSource(account, latest, key).version !== source.version)
+    throw Error("Preview unavailable");
+  rememberMediaPreview(key, dataUrl);
+  return { dataUrl, ticket: previewBindings.remember(source, dataUrl) };
 }
 
 async function fetchMessageVideoBlob(messageId: string, isSquare: boolean, chatId?: string): Promise<{ blob: Blob; durationMs?: number }> {
@@ -3942,12 +3993,12 @@ function persistLiveMessage(
   kind: "dm" | "group" | "openchat",
   message: any,
   localId?: string,
-): void {
+): boolean | undefined {
   if (kind !== "openchat") chatId = canonicalTalkIdentityMid(chatId);
   const messageId = String(message.id ?? crypto.randomUUID());
   if (database.isMessageHidden(ACCOUNT_ID, chatId, kind, messageId)) return;
   const createdTime = finiteMessageTime(message.createdTime);
-  const isExistingMessage = database.getMessageSource(ACCOUNT_ID, messageId, chatId, kind) !== null;
+  let isExistingMessage = localId ? database.getMessageSource(ACCOUNT_ID, messageId, chatId, kind) !== null : false;
   const row: DatabaseMessage = {
     id: localId || messageId,
     updatedTime:message.updatedTime,
@@ -3970,7 +4021,7 @@ function persistLiveMessage(
     raw: normalize(message.raw),
   };
   if (localId) database.reconcileMessage(ACCOUNT_ID, localId, { ...row, id: messageId }, messageId);
-  else database.upsertMessage(ACCOUNT_ID, row);
+  else isExistingMessage = !database.commitLiveMessage(ACCOUNT_ID, row);
   if(row.unsent)maskWire(message);
   if (row.contentType === 7 && !row.isMine) {
     const metadata = (row.raw as { contentMetadata?: unknown } | undefined)?.contentMetadata;
@@ -4029,6 +4080,7 @@ function persistLiveMessage(
     isMine: Boolean(message.isMine),
     isNew: !isExistingMessage,
   });
+  return !isExistingMessage;
 }
 
 function reconcileEcho(chatId: string, kind: "dm" | "group" | "openchat", message: any): string | undefined {
@@ -4277,7 +4329,7 @@ function persistReactionEvent(
   emit({ type: "event.message.reaction", source, chatId, messageId, reactions });
 }
 
-async function handleTalkMessage(next: LineClient, message: any, rawOverride?: any, eventKind: "message" | "edit" | "recover" = "message"): Promise<void> {
+async function handleTalkMessage(next: LineClient, message: any, rawOverride?: any, eventKind: "message" | "edit" | "recover" = "message", liveReceive = false): Promise<void> {
   if (client !== next) return;
   const raw = rawOverride ?? message?.raw ?? {};
   if (!raw || typeof raw !== "object") return;
@@ -4351,7 +4403,17 @@ async function handleTalkMessage(next: LineClient, message: any, rawOverride?: a
   if (eventKind === "message") {
     try { localId = reconcileEcho(chatId, kind, normalized); } catch { /* UI still receives the event */ }
   }
-  try { persistLiveMessage(chatId, kind, normalized, localId); } catch (error) {
+  try {
+    const fresh = persistLiveMessage(chatId, kind, normalized, localId);
+    if (liveReceive && toolSessions.watching && eventKind === "message" && !isLineSystemSender && fresh !== undefined) {
+      toolSessions.arrival({
+        account: ACCOUNT_ID, chatId: canonicalTalkIdentityMid(chatId), kind, id: messageId,
+        contentType, mine: isMine, stable: !!from && !!to && raw.id != null && !!String(raw.id).trim() && messageId.length <= 128,
+        fresh, suppressed: !!(normalized as any).unsent || !!normalized.edited || normalized.e2eeDecodeError
+          || normalized.e2eeKeyMissing || !!raw.lineySystemNotification,
+      });
+    }
+  } catch (error) {
     emit({ type: "event.message.persistence_error", source: "talk", error: errorInfo(error).message });
   }
 
@@ -4573,7 +4635,10 @@ async function handleTalkOperation(next: LineClient, operation: any): Promise<vo
   }
   if (!["SEND_MESSAGE", "RECEIVE_MESSAGE", "EDIT_MESSAGE", "NOTIFIED_EDIT_MESSAGE"].includes(type)) return;
   const encrypted = operation?.message;
-  if (!encrypted || typeof encrypted !== "object") return;
+  if (!encrypted || typeof encrypted !== "object") {
+    if (type === "RECEIVE_MESSAGE") toolSessions.gap();
+    return;
+  }
   let raw = encrypted;
   try {
     raw = await LineJsAdapter.decryptE2EEMessage(next, encrypted);
@@ -4610,7 +4675,9 @@ async function handleTalkOperation(next: LineClient, operation: any): Promise<vo
   // Decryption is asynchronous: a logout/account switch may have happened.
   if (client !== next) return;
   const eventKind = type === "EDIT_MESSAGE" || type === "NOTIFIED_EDIT_MESSAGE" ? "edit" : "message";
-  await handleTalkMessage(next, createTalkMessage(next, raw), raw, eventKind);
+  if (type === "RECEIVE_MESSAGE" && (encrypted.id == null || String(encrypted.id) !== String(raw?.id)))
+    toolSessions.gap();
+  await handleTalkMessage(next, createTalkMessage(next, raw), raw, eventKind, type === "RECEIVE_MESSAGE");
 }
 
 async function handleSquareOperation(next: LineClient, operation: any): Promise<void> {
@@ -4672,6 +4739,7 @@ async function consumeTalkEvents(next: LineClient, signal: AbortSignal, push: an
       if (!signal.aborted) emit({ type: "event.transport.error", transport: "talk", error: errorInfo(error).message });
     }
     if (!signal.aborted && client === next) {
+      toolSessions.gap();
       LineJsAdapter.renewPushStream(push, "op");
       await waitForSignal(50, signal);
     }
@@ -4815,11 +4883,13 @@ async function consumeTalkPolling(next: LineClient, signal: AbortSignal, polling
       if (signal.aborted || client !== next) return;
       try {
         await dispatcher.dispatch(operation);
+        if (client === next && !signal.aborted) talkPollObserved = true;
       } catch (error) {
         if (!signal.aborted) emit({ type: "event.message.error", source: "talk-poll", error: errorInfo(error).message });
       }
     },
     onError: (error) => {
+      if (client === next && !signal.aborted) talkPollObserved = false;
       // `410 Gone` means LINE no longer accepts this Talk cursor. Retrying the
       // same revision can never succeed, so fall back to a fresh full sync.
       if (isExpiredTalkSyncCursorError(error) && client === next) {
@@ -4935,6 +5005,7 @@ async function supervisePush(next: LineClient, signal: AbortSignal, push: any): 
         const stopObserving = LineJsAdapter.observePushTalkSyncResponse(push, () => {
           if (signal.aborted || client !== next || pushHealthy) return;
           pushHealthy = true;
+          talkPollObserved = false;
           pushConnectedSince = Date.now();
           consecutiveFailures = 0;
           connectedOnce = true;
@@ -5030,6 +5101,7 @@ async function supervisePush(next: LineClient, signal: AbortSignal, push: any): 
             const abandonedRevision = talkSyncCursor(next).revision;
             LineJsAdapter.resetTalkSyncCursor(next);
             clearStoredTalkSyncCursor();
+            toolSessions.gap();
             authDiagnostics.record("push.cursor.reset", { abandonedRevision });
           }
           consecutiveFailures += 1;
@@ -5068,6 +5140,7 @@ async function supervisePush(next: LineClient, signal: AbortSignal, push: any): 
             heartbeatMonitor.abort();
             stopHeartbeatObserver();
           }
+          if (!signal.aborted) toolSessions.gap();
           // A completed read means the primary transport is gone. Always
           // re-enable fallback while reconnecting, even after a long session.
           pushHealthy = false;
@@ -5082,6 +5155,7 @@ async function supervisePush(next: LineClient, signal: AbortSignal, push: any): 
       } catch (error) {
         pushHealthy = false;
         pushConnectedSince = 0;
+        if (!signal.aborted) toolSessions.gap();
         // Hold fallback until the failed PUSH reader and connections close.
         pushFallbackNotBefore = Number.POSITIVE_INFINITY;
         const info = errorInfo(error);
@@ -5131,6 +5205,7 @@ async function supervisePush(next: LineClient, signal: AbortSignal, push: any): 
 }
 
 function attachEvents(next: LineClient) {
+  toolSessions.gap();
   listenerAbort?.abort();
   listenerAbort = new AbortController();
   startTalkSyncCursorTracking(next);
@@ -5162,6 +5237,7 @@ function attachEvents(next: LineClient) {
   // Consuming the raw streams lets us isolate each operation and supervise
   // the HTTP/2 push connection independently.
   const transport = eventTransportPolicy(process.env);
+  talkPollObserved = false;
   // Health belongs to this authenticated session. Do not let a previous
   // listener's state make a new session look connected.
   pushHealthy = false;
@@ -6658,6 +6734,21 @@ async function handle(request: any) {
     return;
   }
 
+  if (method === "jc.internal.session") {
+    if (!parentPort) return replyError(id, new Error("Unavailable"));
+    try {
+      const result = await toolSessions.handle(request.params);
+      emit({ id, ok: true, result });
+    } catch {
+      emit({ id, ok: false, error: { code: "JC_REJECTED", message: "Session unavailable" } });
+    }
+    return;
+  }
+  if (["auth.logout", "jc.internal.reset", "history.clear", "auth.reconnect"].includes(method)
+    || /^localhistory\.(clear|erase|delete|reset|purge)/.test(method)) toolSessions.stop("REVOKED");
+  if (["access.set", "chat.set_hidden", "group.leave", "friend.hide", "friend.remove", "friend.block"].includes(method))
+    toolSessions.revokeRoom(canonicalTalkIdentityMid(String(request.params?.chatId ?? request.params?.mid ?? "")));
+
   if (method === "forward.frequent") {
     try {
       const ids = request.params?.ids;
@@ -6693,7 +6784,9 @@ async function handle(request: any) {
       }
       const latest=current();
       if(account!==ACCOUNT_ID||!latest||latest.unsent||latest.contentType!==m.contentType)throw Error();
-      emit({id,ok:true,result:{dataUrl,url:video?"liney-media://video/"+videoCacheToken(videoKey):undefined,durationMs:mediaDurationMs(m.raw)}});
+      const ticket = !square && dataUrl && m.contentType === 1
+        ? previewBindings.ticket(account, chatId, messageId, dataUrl) : undefined;
+      emit({id,ok:true,result:{dataUrl,ticket,url:video?"liney-media://video/"+videoCacheToken(videoKey):undefined,durationMs:mediaDurationMs(m.raw)}});
     }catch{replyError(id,new Error("Preview unavailable"));}
     return;
   }
@@ -7740,6 +7833,11 @@ async function handle(request: any) {
       const requestedChatId = String(request?.params?.chatId ?? "").trim();
       const chatId = requestedChatId ? canonicalTalkChatId(requestedChatId, kind) : undefined;
       if (!messageId) throw new Error("messageId is required");
+      if (request.params?.fromPreview && request.params?.verifySource && chatId && kind !== "openchat") {
+        const result = await loadVerifiedImage(chatId, messageId);
+        emit({ id, ok: true, result });
+        return;
+      }
       const dataUrl = await getImagePreviewDataUrl(
         messageId,
         kind === "openchat",
@@ -8376,6 +8474,7 @@ async function handle(request: any) {
       preSyncedMessages.clear();
       preSyncedChats = null;
       talkMessageBoxCache.clear();
+      previewBindings.clear();
       mediaPreviewCache.clear();
       messageMediaSourceCache.clear();
       emit({ id, ok: true, result: { cleared: true } });
@@ -8431,6 +8530,8 @@ let shutdownInFlight: Promise<void> | null = null;
 const shutdown = async (): Promise<void> => {
   if (shutdownInFlight) return shutdownInFlight;
   shutdownInFlight = (async () => {
+    toolSessions.stop("REVOKED");
+    previewBindings.clear();
     listenerAbort?.abort();
     stopTalkSyncCursorTracking();
     await callManager.stop("engine-shutdown").catch(() => undefined);

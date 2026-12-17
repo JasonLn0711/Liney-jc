@@ -853,6 +853,49 @@ export class LineyDatabase {
     }));
   }
 
+  // The reader only sees the insertion decision after the write commits.
+  commitLiveMessage(account: string, message: DatabaseMessage): boolean {
+    return this.transactionResult(() => {
+      const existing = this.db.query("SELECT 1 FROM messages WHERE account_id=? AND chat_id=? AND id=?")
+        .get(account, message.chatId, message.id);
+      this.writeMessage(account, message);
+      return !existing;
+    });
+  }
+
+  sessionRoom(account: string, chatId: string) {
+    return this.db.query(`SELECT name,kind FROM chats c
+      WHERE account_id=? AND chat_id=? AND kind IN ('dm','group')
+      AND NOT EXISTS (SELECT 1 FROM hidden_items h WHERE h.account_id=c.account_id
+        AND h.scope IN ('chat','friend') AND h.item_id=c.chat_id)`)
+      .get(account,chatId) as {name:string;kind:"dm"|"group"}|null;
+  }
+
+  // Exact primary key, never the alternative server-id lookup used by the UI.
+  sessionVisible(account: string, chatId: string, kind: string, ids: string[]) {
+    if (!ids.length) return this.sessionRoom(account,chatId)?.kind === kind;
+    return this.transactionResult(() => {
+      if (this.sessionRoom(account,chatId)?.kind !== kind) return false;
+      const row = this.db.query(`SELECT count(*) AS n FROM messages m
+        WHERE account_id=? AND chat_id=? AND kind=? AND id IN (SELECT value FROM json_each(?))
+        AND status='sent' AND is_mine=0 AND unsent=0 AND content_type IN (0,1)
+        AND NOT EXISTS (SELECT 1 FROM hidden_messages h WHERE h.account_id=m.account_id
+          AND h.chat_id=m.chat_id AND h.kind=m.kind AND h.message_id=m.id)`)
+        .get(account, chatId, kind, JSON.stringify(ids)) as {n:number};
+      return row.n === ids.length;
+    }, true);
+  }
+
+  sessionImage(account: string, chatId: string, id: string) {
+    const m = this.getMessage(account,chatId,id);
+    if (!m || m.id!==id || m.unsent || m.status!=="sent" || m.contentType!==1 ||
+        m.kind==="openchat" || this.sessionRoom(account,chatId)?.kind!==m.kind) return null;
+    // Older cache keys only include the transport and message ID.
+    if (this.db.query("SELECT 1 FROM messages WHERE account_id=? AND id=? AND chat_id<>? LIMIT 1")
+      .get(account,id,chatId)) return null;
+    return m;
+  }
+
   upsertMessage(accountId: string, message: DatabaseMessage, serverId?: string): void {
     this.transaction(()=>this.writeMessage(accountId,message,serverId));
   }
