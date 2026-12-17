@@ -303,3 +303,97 @@
   .room-preview footer small { flex-basis: 100%; }
   .room-preview .peek-scroll { padding: 6px 10px; }
 }
+
+/* Keep the stop control in view independently of the room and image scroll. */
+.session-launch,
+.session-controls,
+.session-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.room-preview .session-launch {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.room-preview .session-panel {
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  border-block: 1px solid var(--border-strong);
+  max-height: 52dvh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+.session-controls { padding: 8px 16px; background: var(--panel-2); }
+.session-controls strong { min-width: 0; flex: 1; }
+.session-controls bdi {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-controls span { display: inline-block; margin-inline-end: 12px; font-variant-numeric: tabular-nums; }
+.session-body { overflow: auto; padding: 6px 16px 14px; overscroll-behavior: contain; }
+.session-body code {
+  display: block;
+  padding: 10px;
+  margin: 10px 0;
+  border-radius: 8px;
+  background: var(--panel-2);
+  user-select: text;
+}
+.room-preview .session-panel button,
+.room-preview .session-launch button,
+.peek-media button.session-media {
+  cursor: pointer;
+  min-height: 40px;
+  min-width: 40px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font: inherit;
+  padding: 7px 10px;
+}
+.room-preview .session-panel .session-stop {
+  min-height: 44px;
+  font-weight: 650;
+  border: 1px solid currentColor;
+}
+.peek-media button.session-media {
+  margin-top: 6px;
+  background: var(--panel);
+  color: var(--link);
+  text-decoration: underline;
+}
+.session-pair label { max-width: 100%; min-width: 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.session-pair input {
+  box-sizing: border-box;
+  width: min(10em, 100%);
+  min-width: 0;
+  min-height: 42px;
+  font: inherit;
+  letter-spacing: .16em;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding-inline: 10px;
+}
+.room-preview .session-image { width: 100%; cursor: zoom-in; }
+.room-preview .session-image img { max-width: 100%; max-height: 120px; object-fit: contain; }
+.room-preview .session-image.expanded { cursor: zoom-out; }
+.room-preview .session-image.expanded img { max-height: none; width: 100%; }
+.room-preview .session-panel :focus-visible,
+.room-preview .session-media:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (max-height: 520px) {
+  .room-preview:has(.session-panel) { max-height: 98dvh; overflow-y: auto; }
+  .room-preview .session-panel { max-height: 65dvh; }
+  .room-preview:has(.session-panel) .peek-scroll { min-height: 48px; }
+  .session-controls { padding: 4px 12px; }
+}

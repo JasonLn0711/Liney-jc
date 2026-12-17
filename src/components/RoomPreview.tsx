@@ -1,6 +1,9 @@
 import {DraftReview, type ReviewDraft} from "./DraftReview";
 import { HistoryButton, HistoryInline } from "./LocalHistory";
 import { ChatPreviewEmoji, StickerImage } from "./LineArtwork";
+import { sessionText } from "./session-text";
+import { useToolSession } from "./use-tool-session";
+import { SessionLauncher, SessionPanel } from "./ToolSession";
 import { PreviewMedia } from "./PreviewMedia";
 import type { InlineEmoji } from "../lib/inline-emoji";
 import { translateChatEvent, translateDisplayText, useAppTranslation } from "../lib/i18n";
@@ -63,7 +66,11 @@ export function RoomPreview({
   const running = useRef(false);
   const [locked,setLocked] = useState(false);
   const [failed,setFailed] = useState(false);
-  const mayLeave = () => !running.current && (!dirty.current || window.confirm(t("ละทิ้งการแก้ไขที่ยังไม่ได้บันทึกหรือไม่")));
+  const task=useToolSession(chatId);
+  const mayLeave = () => {
+    task.stop();
+    return !running.current && (!dirty.current || window.confirm(t("ละทิ้งการแก้ไขที่ยังไม่ได้บันทึกหรือไม่")));
+  };
   const closePreview = () => {if(mayLeave())onClose()};
   const [pending, setPending] = useState("");
   const epoch = useRef(0);
@@ -173,7 +180,8 @@ export function RoomPreview({
       aria-labelledby="peek-title"
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) closePreview();
+        if (task.running) task.stop();
+        else if (!busy) closePreview();
       }}
       onKeyDown={(e) => e.stopPropagation()}
     >
@@ -254,6 +262,8 @@ export function RoomPreview({
                         chatId={chatId}
                         messageId={m.id}
                         video={m.contentType === 2}
+                        onShare={room.kind!=="openchat" && m.contentType===1 ? task.begin : undefined}
+                        sharing={task.running || busy}
                         kind={room.kind}
                       />
                     )}
@@ -285,9 +295,10 @@ export function RoomPreview({
         {room && (
           <details>
             <summary>
-              Agent ·{" "}
+              Agent · {sessionText(language,"persistent")} ·{" "}
               {room.scope === "off" ? t("ปิด") : room.scope === "read" ? t("อ่านเท่านั้น") : t("อ่านและร่าง")}
             </summary>
+            {room.kind!=="openchat" && <SessionLauncher running={task.running} begin={task.begin}/>}
             <p>{t("สิทธิ์เฉพาะห้องนี้ คีย์ใหม่จะแทนคีย์เดิม ใช้กับเครื่องมือที่เชื่อถือเท่านั้น")}</p>
             <p>{t("เครื่องมืออาจส่งข้อความให้ AI ภายนอก การปิดหน้าต่างไม่ยกเลิกสิทธิ์")}</p>
             <p>{t("การยกเลิกสิทธิ์มีผลกับทุกเครื่องมือที่ใช้คีย์นี้ และเรียกคืนข้อมูลที่ส่งไปแล้วไม่ได้")}</p>
@@ -312,6 +323,8 @@ export function RoomPreview({
           </details>
         )}
       </div>
+      {!locked && task.state && <SessionPanel key={task.state.viewId} state={task.state}
+        stop={task.stop} dismiss={task.dismiss}/>}
       <footer>
         <small role="status">
           {status || (room?.unread ? t("ยังไม่อ่าน {{count}}", { count: room.unread }) : "")}
