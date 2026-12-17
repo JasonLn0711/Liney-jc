@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Liney JC · 草稿交接互動原型</title>
+<style>
+:root{color-scheme:light dark;--page:#f1f5f3;--paper:white;--ink:#152c26;--dim:#466258;--line:#c8d6d0;--green:#006b45;--tint:#e4f5ea;--accent:#8c4117;--warn:#fff1db}
+@media(prefers-color-scheme:dark){:root{--page:#0e1916;--paper:#182824;--ink:#f0f7f3;--dim:#b3ccc2;--line:#567769;--green:#09603f;--tint:#193d31;--accent:#ffcd95;--warn:#402c19}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.65 system-ui,sans-serif;overflow-wrap:anywhere}
+main{max-width:960px;margin:5vh auto;padding:18px}
+header,.row{display:flex;flex-wrap:wrap;align-items:center;gap:.7rem;justify-content:space-between}
+header{margin-bottom:22px}header b{font-size:19px}small,.sub{color:var(--dim);font-size:14px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,30%);gap:22px}
+article,aside{border:1px solid var(--line);border-radius:18px;background:var(--paper);padding:clamp(14px,3vw,28px);min-width:0}
+aside{align-self:start}h1,h2,p{margin:0 0 .65rem}h1{font-size:23px}h2{font-size:17px}
+blockquote{margin:8px 0 20px;padding:12px 16px;border-left:3px solid var(--dim);background:var(--page)}
+label{font-weight:650}textarea,button{background:var(--paper);color:var(--ink);border:1px solid var(--dim);border-radius:9px;padding:9px 12px;font:inherit}
+textarea{display:block;width:100%;resize:vertical;min-height:114px;margin:8px 0}
+button{font-weight:600;cursor:pointer;min-height:44px}button:hover:enabled{background:var(--tint)}button:disabled{opacity:.55;cursor:default}
+button.primary,button.primary:enabled:hover{color:white;background:var(--green);border-color:var(--green)}
+:focus-visible{outline:3px solid var(--dim);outline-offset:3px}
+aside button{width:100%;margin:5px 0;text-align:left;font-size:15px}
+section{margin:18px 0 0;padding-top:18px;border-top:1px solid var(--line)}
+.badge{background:var(--tint);padding:4px 10px;border-radius:12px;font-size:14px}
+.box{background:var(--warn);padding:14px;border-radius:12px;margin:12px 0}.box h2{color:var(--accent)}
+#notice{margin:14px 0 0;color:var(--dim)}#latest,#oldText{white-space:pre-wrap}
+summary{cursor:pointer;min-height:44px;font-weight:600;padding:8px 0}
+#baseline{background:var(--paper);border:1px solid var(--line);border-radius:12px;margin:14px 0;padding:4px 12px}
+#baseline[open]{padding-bottom:14px}
+#oldText{border:1px solid var(--dim);border-radius:9px;padding:9px 12px}
+#baseline .row{justify-content:flex-start}
+#baseline .sub{margin-bottom:8px}
+aside h2{margin-bottom:.3rem}
+#compare{font-size:16px;text-align:center}
+#notice:empty{display:none}
+@media(max-width:750px){.layout{display:flex;flex-direction:column}aside,article{width:100%}main{margin:0;padding:12px}}
+</style>
+<main>
+<header><b>Liney JC　<small>v1.11.0 設計提案</small></b><small>離線示範 · 使用虛構訊息，不連線、不傳送、不存檔</small></header>
+<div class="layout">
+<article>
+<div class="row"><h1>範例研究室</h1><span class="badge">預覽 · 尚未送出</span></div>
+<small>小晴　14:05</small>
+<blockquote>會議改成週五下午三點，你方便嗎？</blockquote>
+<div class="row"><label for="editor">回覆草稿</label><small id="owner"></small></div>
+<textarea id="editor" maxlength="5000" spellcheck="false" aria-describedby="hint"></textarea>
+<div id="conflict" class="box" hidden>
+<h2>工具更新了這份草稿</h2>
+<small id="newRev"></small>
+<p id="latest"></p>
+<p class="sub">選擇只會更換編輯框中的內容。儲存時才會接手。</p>
+<div class="row"><button id="use">採用新版</button><button id="keep">保留我的文字</button></div>
+</div>
+<details id="baseline" hidden>
+<summary>對照 v1.10.0 的衝突提示</summary>
+<p class="sub">下方重現同一份草稿在舊版的提示與按鈕狀態，僅供對照。</p>
+<p id="oldWarning">操作未確認，請重新整理後檢查。</p>
+<p id="oldText"></p>
+<div class="row" aria-label="舊版停用的操作"><button disabled>儲存</button><button disabled>確認送出</button></div>
+</details>
+<div id="uncertain" class="box" hidden>
+<h2>尚未確認是否儲存</h2>
+<p>請先讀取目前的草稿，確認上次修改是否已儲存。</p>
+<button id="verify">重新檢查</button>
+</div>
+<div class="row"><button class="primary" id="save">儲存並接手</button><small>原型只示範儲存，省略正式版的送出按鈕</small></div>
+<p class="sub" id="hint"></p>
+<p role="status" id="notice"></p>
+<section>
+<details id="accessPanel">
+<summary>本機工具存取　<span class="badge" id="scope"></span></summary>
+<p class="sub" id="access"></p>
+<button id="revoke">撤銷授權</button>
+<div class="box" id="confirm" hidden>
+<h2>撤銷範例研究室所有工具的權限？</h2>
+<p>舊金鑰會失效，原有草稿留在桌面。已交付的資料無法追回。</p>
+<div class="row"><button id="cancel">取消</button><button id="off">確認撤銷</button></div>
+</div>
+</details>
+</section>
+</article>
+<aside>
+<h2>新舊介面對照</h2>
+<p class="sub">以同一份編輯中的草稿，比較兩版遇到工具更新時的操作。</p>
+<button class="primary" id="compare">比較兩版的衝突處理</button>
+<section><h2>自行試用</h2>
+<p class="sub">先改寫草稿，再模擬工具更新。若未改寫，畫面會直接載入新版。</p>
+<button id="update">1　模擬工具更新</button>
+<button id="interrupt">2　模擬儲存後斷線</button>
+<button id="jump">3　查看撤銷影響</button></section>
+<section><p class="sub">可重複更新，觀察版本變動。重新開始會清除練習內容。</p><button id="reset">重新開始</button></section>
+</aside>
+</div>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+let rev,baseRev,human,active,latest,conflict,unknown;
+const editor=el("editor");
+function render(message){
+ el("owner").textContent=unknown?"儲存結果未確認":(human?"你已接手":active?"工具草稿":"先前工具的草稿")+" · 第 "+baseRev+" 版";
+ el("scope").textContent=active?"閱讀與草稿":"已撤銷";
+ el("access").textContent=active?"工具可閱讀本機快取與管理這把金鑰建立的草稿。訊息可能交給外部 AI。送出仍須由你確認。":"原金鑰已失效。既有草稿留給你審閱。";
+ el("conflict").hidden=el("baseline").hidden=!conflict;
+ if(!conflict)el("baseline").open=false;
+ el("uncertain").hidden=!unknown;
+ el("latest").textContent=latest;
+ el("newRev").textContent="工具的新內容 · 第 "+rev+" 版";
+ el("oldText").textContent=conflict?editor.value:"";
+ editor.readOnly=unknown;
+ el("save").textContent=human?"儲存修改":"儲存並接手";
+ el("save").disabled=el("interrupt").disabled=conflict||unknown||!editor.value.trim();
+ el("update").disabled=el("compare").disabled=human||!active||unknown;
+ el("revoke").hidden=!active||!el("confirm").hidden;
+ el("jump").disabled=!active;
+ el("hint").textContent=unknown?"先核對，請勿重複儲存。":human?"這份草稿只由你管理。":active?"儲存後，工具無法再查看或修改這份草稿。":"權限已撤銷，只有你能繼續編輯。";
+ if(message!==undefined)el("notice").textContent=message;
+}
+function reset(){
+ rev=baseRev=1;human=conflict=unknown=false;active=true;
+ editor.value=latest="週五下午三點可以，我會準備進度報告。";
+ el("confirm").hidden=true;el("accessPanel").open=false;
+ render("");
+}
+editor.oninput=()=>render(conflict?undefined:"");
+function update(compare){
+ if(compare&&!conflict&&editor.value===latest)editor.value="週五下午三點可以。我想先討論下週的實驗安排。";
+ conflict=conflict||editor.value!==latest;
+ rev++;
+ latest=rev%2?"週五下午三點我有空，會帶上最新結果。":"週五下午三點可以。我會先把摘要寄給大家。";
+ if(!conflict){editor.value=latest;baseRev=rev}
+ if(compare)el("baseline").open=true;
+ render(conflict?"有新版本。你的編輯內容仍保留。":"你尚未修改草稿，已載入新版。");
+ editor.focus();
+}
+el("update").onclick=()=>update(false);
+el("compare").onclick=()=>update(true);
+for(const id of ["use","keep"])el(id).onclick=()=>{
+ if(id==="use")editor.value=latest;
+ baseRev=rev;conflict=false;render("已選擇編輯內容，尚未儲存。");editor.focus();
+};
+function save(lost){
+ latest=editor.value.trim();editor.value=latest;rev++;human=true;
+ if(lost){unknown=true;render("請先核對儲存結果。");el("verify").focus();return}
+ baseRev=rev;render("已儲存，尚未送出。");editor.focus();
+}
+el("save").onclick=()=>save(false);
+el("interrupt").onclick=()=>save(true);
+el("verify").onclick=()=>{
+ unknown=false;baseRev=rev;editor.value=latest;
+ render("已核對，草稿已儲存，沒有再次寫入。");editor.focus();
+};
+el("jump").onclick=el("revoke").onclick=()=>{el("accessPanel").open=true;el("confirm").hidden=false;render();el("cancel").focus()};
+el("cancel").onclick=()=>{el("confirm").hidden=true;render("已取消，權限維持不變。");el("revoke").focus()};
+el("off").onclick=()=>{active=false;el("confirm").hidden=true;render("已撤銷，草稿仍在桌面。");editor.focus()};
+el("accessPanel").ontoggle=()=>{if(!el("accessPanel").open&&!el("confirm").hidden){el("confirm").hidden=true;render("已取消，權限維持不變。")}};
+document.onkeydown=e=>{if(e.key==="Escape"&&!el("confirm").hidden)el("cancel").click()};
+el("reset").onclick=()=>{reset();editor.focus()};
+reset();
+</script>
+</html>
