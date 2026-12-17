@@ -106,7 +106,7 @@ async function cli() {
       [`Liney JC v${version.jc} · ${version.arch}`, ...Object.entries(checks).map(([k,x]) => k+"  "+x), "Next  "+next].join("\n"));
   }
   if (v.help || !group)
-    return console.log(help+"\nliney --version | doctor [--json] | status | mcp | --error-json   •   JSON by default. Use LINEY_DIR and LINEY_TOKEN. Prefer stdin over --text.");
+    return console.log(help+"\nliney --version | doctor [--json] | status | mcp | --error-json   •   JSON by default. Use LINEY_DIR and LINEY_TOKEN. Prefer stdin over --text.\nDesktop pairing only · events watch --jsonl | attachments receive --stdout (pipe only). No LINEY_TOKEN required.");
   if (["status","mcp"].includes(group) && (action || Object.keys(v).some(k => !["json","error-json","no-progress"].includes(k))))
     throw new LineyError("INVALID_INPUT");
   if (group === "mcp") return mcp();
@@ -134,9 +134,16 @@ function report(code) {
   console.error(structured ? JSON.stringify({code,message}) : "Liney unavailable. " + message);
   process.exitCode = structured ? codes[code] : 1;
 }
+if (["events","attachments"].includes(process.argv[2])) {
+  try {
+    const {sessionCli} = await import("./session-cli.mjs");
+    await sessionCli(process.argv.slice(2));
+  } catch { report("UNAVAILABLE"); }
+} else {
 process.once("SIGINT", () => {
   if (pendingWrite) report("OUTCOME_UNKNOWN");
   process.exit(130);
 });
 cli().catch(error => report(error instanceof LineyError ? error.code :
   error.code?.startsWith("ERR_PARSE_ARGS") ? "INVALID_INPUT" : "UNAVAILABLE"));
+}

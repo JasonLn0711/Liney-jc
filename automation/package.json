@@ -1,11 +1,17 @@
 {
   "name": "@liney-jc/sdk",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "exports": {
-    "types": "./sdk.d.mts",
-    "default": "./sdk.mjs"
+    ".": {
+      "types": "./sdk.d.mts",
+      "default": "./sdk.mjs"
+    },
+    "./session": {
+      "types": "./session.d.mts",
+      "default": "./session.mjs"
+    }
   },
   "bin": {
     "liney": "./liney.mjs"
