@@ -1,3 +1,4 @@
+import { DesktopSessions } from "./tool-session.mjs";
 import {serveAutomation} from "./automation.mjs";
 import { installPermissions } from "./permissions.mjs";
 /**
@@ -93,8 +94,9 @@ const nativeRoot = bundled && root.endsWith(".asar")
   ? root.slice(0,-5)+".asar.unpacked"
   : root;
 const nativeDir = path.join(nativeRoot,"electron/native");
-const helperNames = ["jc-wallet","liney-media","liney-audio","liney-screen","liney-screen-wayland","liney-screen-x11"];
+const helperNames = ["jc-image","jc-wallet","liney-media","liney-audio","liney-screen","liney-screen-wayland","liney-screen-x11"];
 const helperVariables = {
+  "jc-image":"LINEY_JC_IMAGE_BINARY",
   "jc-wallet":"LINEY_JC_WALLET_BINARY",
   "liney-media":"LINEY_MEDIA_BINARY",
   "liney-audio":"LINEY_AUDIO_BINARY",
@@ -115,7 +117,7 @@ function bundledHelperEnvironment() {
         createHash("sha256").update(readFileSync(filename)).digest("hex") !== manifest[name])
       throw new Error("Native integrity check failed: "+name);
     if (name === "jc-sqlite.node") continue;
-    if (!details.isFile() || details.size<(name==="jc-wallet"?4096:100000) || !(details.mode & 0o111))
+    if (!details.isFile() || details.size<(["jc-wallet","jc-image"].includes(name)?4096:100000) || !(details.mode & 0o111))
       throw new Error("Native helper cannot execute: "+name);
     env[helperVariables[name]]=filename;
   }
@@ -125,8 +127,45 @@ const windows = new Map();
 const messageToasts = new Map();
 const recalledToasts = new Set();
 let historyLocked = false;
+let suspended = false;
+const toolSessions = new DesktopSessions({
+  dir:stateDir,
+  allowed:purpose=>{
+    const win = windows.get("main");
+    return primaryInstance && !runtime.temporary && !quitting && !historyLocked && !suspended
+      && !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()
+      && !process.argv.includes(purpose==="image" ? "--jc-disable-images" : "--jc-disable-watch")
+      && powerMonitor.getSystemIdleState(300)!=="locked";
+  },
+  call:(params,timeout)=>requestEngine("jc.internal.session",params,timeout),
+  notify:payload=>{
+    const win=windows.get("main");
+    if(win && !win.isDestroyed() && !win.webContents.isDestroyed())
+      win.webContents.send("liney:engine:event",{type:"event.session",payload});
+  },
+  confirm:async ({name,image,language})=>{
+    const owner=windows.get("main");
+    if(!owner||owner.isDestroyed())return false;
+    const zh=language==="zh-TW", th=language==="th";
+    const action=image
+      ? zh?"只交付這張圖":th?"ส่งเฉพาะภาพนี้":"Share only this image"
+      : zh?"開始 15 分鐘通知":th?"เริ่มแจ้งเตือน 15 นาที":"Start 15-minute watch";
+    const notice=image
+      ? zh?"工具可以保存這張圖。請先核對圖片內容。":th?"เครื่องมือสามารถเก็บภาพนี้ได้ โปรดตรวจสอบภาพก่อน":"Check the preview. The tool can save a copy."
+      : zh?"工具會知道何時有文字或圖片來訊，不會收到本文或姓名。":th?"เครื่องมือจะทราบเวลาที่ได้รับข้อความหรือภาพ แต่จะไม่ได้รับเนื้อหาหรือชื่อ":"The tool can learn when text or images arrive. It receives no names or message content.";
+    const size=image?"\nPNG · "+image.width+" × "+image.height+" · "+image.size+" B":"";
+    const {response}=await dialog.showMessageBox(owner,{
+      type:"warning",title:"Liney JC", message:action, detail:"「"+name+"」"+size+"\n\n"+notice,
+      buttons:[zh?"取消":th?"ยกเลิก":"Cancel",action], cancelId:0, defaultId:0, noLink:true,
+    });
+    return response===1;
+  }
+});
+powerMonitor.on("suspend",()=>{suspended=true;void toolSessions.stop("REVOKED")});
+powerMonitor.on("resume",()=>{suspended=false});
 powerMonitor.on("lock-screen",()=>{
   historyLocked=true;
+  void toolSessions.stop("REVOKED");
   broadcast("liney:engine:event",{type:"event.history.lock"});
 });
 powerMonitor.on("unlock-screen",()=>{
@@ -227,6 +266,8 @@ async function ensureEngine() {
     });
     engine = worker;
     worker.on("message", (packet) => {
+      if (engine !== worker) return;
+      if (packet?.sessionUpdate) { toolSessions.update(packet.sessionUpdate); return; }
       if(packet?.type==="event.message.unsent"){
         const key=packet.payload.chatId+":"+packet.payload.messageId;
         messageToasts.get(key)?.close();
@@ -246,12 +287,13 @@ async function ensureEngine() {
       } else entry.resolve(packet.result);
     });
     worker.on("error", (error) => {
+      if (engine===worker) void toolSessions.stop("GAP",true);
       console.error("LINEJS worker startup/runtime error:", error?.stack || error);
       broadcast("liney:engine:event", {type:"engine.error",message:String(error.message)});
       engineRejectAll("LINEJS worker failed");
     });
     worker.on("exit", (code) => {
-      if (engine === worker) engine = null;
+      if (engine === worker) { void toolSessions.stop("GAP",true); engine = null; }
       engineRejectAll("LINEJS worker exited ("+code+")");
       if (!quitting) broadcast("liney:engine:event", {type:"engine.closed",code});
     });
@@ -271,6 +313,7 @@ function requestEngine(method, params={}, timeout=15000) {
   });
 }
 async function stopEngine() {
+  void toolSessions.stop("REVOKED");
   if (!engine || engine.threadId === -1) return;
   const current=engine;engine=null;
   current.postMessage({type:"liney:shutdown"});
@@ -312,6 +355,10 @@ function createWindow(label="main", opts={}) {
   installNativeEditShortcuts(win.webContents);
   installQuitShortcut(win.webContents, quitApp);
   if (label === "main") {
+    const revoke = () => { if (windows.get("main") === win) void toolSessions.stop("REVOKED"); };
+    for (const event of ["close","closed","hide","minimize"]) win.on(event,revoke);
+    win.webContents.on("render-process-gone", revoke);
+    win.webContents.on("did-start-navigation", (_event,_url,inPlace,main) => { if(main && !inPlace)revoke(); });
     installFindShortcut(win.webContents, () => {
       win.webContents.send("liney:desktop:event", { name: "liney:find", payload: {} });
     });
@@ -355,7 +402,7 @@ function createWindow(label="main", opts={}) {
           const outcome={...checks,channel:runtime.channel,temporary:Boolean(runtime.temporary),updatesDisabled:updateState.managed,nativeHelpers:Object.keys(helpers).length,menuHidden:!win.isMenuBarVisible(),nativeEditMenu:hasNativeEditShortcuts(appMenu),editItems,nativeEditShortcuts,shortcutInputSkipped:skipShortcutInput,cspViolations:cspViolations.length,enginePong:Boolean(pong),renderer:"React original",system:"Electron"};
           console.log("LINEY_ELECTRON_SMOKE_RESULT="+JSON.stringify(outcome));
           const shortcutsPassed=skipShortcutInput || Object.values(nativeEditShortcuts).every(Boolean);
-          app.exit(checks.authDialog && checks.logoLoaded && checks.bridge && checks.sandboxed && outcome.nativeHelpers===6 && outcome.menuHidden && outcome.nativeEditMenu && shortcutsPassed && cspViolations.length===0 && Boolean(pong) ? 0 : 3);
+          app.exit(checks.authDialog && checks.logoLoaded && checks.bridge && checks.sandboxed && outcome.nativeHelpers===7 && outcome.menuHidden && outcome.nativeEditMenu && shortcutsPassed && cspViolations.length===0 && Boolean(pong) ? 0 : 3);
         }catch(e){console.error("LINEY_ELECTRON_SMOKE_ERROR="+(e?.stack || String(e)));app.exit(4);}
       },1000);
     });
@@ -429,6 +476,7 @@ async function runDesktopCommand(command,args={},owner=null) {
       await ensureEngine();
       resetting = true;
       try {
+        void toolSessions.stop("REVOKED");
         await requestEngine("jc.internal.reset", {}, 30000);
         releaseFiles();
         await stopEngine();
@@ -820,9 +868,17 @@ app.whenReady().then(async()=>{
   handleIpc("liney:engine:start",async()=>{await ensureEngine();return true;});
   handleIpc("liney:engine:request",async(_event,method,params,timeout)=>{
     if (typeof method !== "string" || method.startsWith("jc.internal.")) throw new Error("Private engine method");
+    if (method.startsWith("session.")) {
+      if (windows.get("main")?.webContents !== _event.sender) throw Error("Session unavailable");
+      return toolSessions.request(method,params);
+    }
+    if (["auth.logout","history.clear","auth.reconnect","access.set","chat.set_hidden","group.leave",
+      "friend.hide","friend.remove","friend.block","message.delete","message.unsend"].includes(method)
+      || /^localhistory\.(clear|erase|delete|reset|purge)/.test(method)) void toolSessions.stop("REVOKED");
     if (method === "auth.logout") releaseFiles();
     if(method.startsWith("localhistory.") || method.startsWith("drafts.") ||
-       ["preview.get","access.set","chat.mark_read","chat.markRead"].includes(method) ||
+       ["preview.get","preview.media","access.set","chat.mark_read","chat.markRead"].includes(method) ||
+       (method==="media.preview" && params?.fromPreview) ||
        (method==="message.send" && params?.draftRevision!==undefined)){
       const allowed=()=>!historyLocked && windows.get("main")?.webContents===_event.sender && powerMonitor.getSystemIdleState(300)!=="locked";
       if(!allowed())throw Error("Locked");
@@ -890,7 +946,7 @@ app.on("second-instance",(_event,_argv,_workingDirectory,additionalData)=>{
   }
 });
 app.on("window-all-closed",()=>{if(!closeToTray)app.quit();});
-app.on("before-quit",()=>{releaseFiles();quitting=true;closeToTray=false;destroyTray();});
+app.on("before-quit",()=>{void toolSessions.stop("REVOKED");releaseFiles();quitting=true;closeToTray=false;destroyTray();});
 app.on("will-quit",()=>{if(engine)void stopEngine();});
 if (runtime.temporary) {
   app.on("quit", () => {
