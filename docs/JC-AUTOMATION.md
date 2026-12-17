@@ -1,6 +1,16 @@
 # Liney JC • Preview and local automation
 
-[v1.12.0 操作](#jc-112) · [安裝與回退](#jc-112-profile) · [驗收紀錄](#jc-112-results) · [v1.11.0 草稿](#jc-111) · [API 參考](JC-LOCAL-API.md) · [版本比較](../README.md#jc-versions) · [目前預覽](#preview-media) · [本機紀錄](#local-history) · [Agent 與草稿](#agent-preview) · [SDK、CLI 與 Agent 版本規劃](JC-SDK-PLAN.md)
+[v1.13.0 Agent 金鑰](#jc-113) · [v1.12.0 操作](#jc-112) · [安裝與回退](#jc-112-profile) · [驗收紀錄](#jc-112-results) · [v1.11.0 草稿](#jc-111) · [API 參考](JC-LOCAL-API.md) · [版本比較](../README.md#jc-versions) · [目前預覽](#preview-media) · [本機紀錄](#local-history) · [Agent 與草稿](#agent-preview) · [SDK、CLI 與 Agent 版本規劃](JC-SDK-PLAN.md)
+
+<a id="jc-113"></a>
+
+## v1.13.0 Preview · 1.3.25-jc.15
+
+1. 在「設定 → 本機工具 → 新增 Agent」輸入 Codex。預設唯讀、未選任何聊天室。需要時才開啟「授權閱讀與草稿」。
+2. 個別選取聊天室，或勾選所有一對一聊天、所有群組。類別會納入未來新增的同類聊天室。取消勾選特定聊天室即可排除。OpenChat 逐一選取。隱藏的聊天室暫停存取，取消隱藏後依原規則判定。
+3. 按「建立金鑰」，核對清單與權限後確認。按「複製 LINEY_TOKEN」，在私人終端機執行 [liney-codex pair](JC-1.13.md#pair-codex)，看到隱藏提示才貼上。請清除剪貼簿歷史。Agent 名稱只是識別標籤，任何持有這把金鑰的程式都能使用其權限。
+4. 之後可以點選 Agent，更改聊天室及權限並儲存。換發會使舊金鑰失效，需重新配對。撤銷後舊草稿仍可在桌面審閱。若另外發過單一聊天室金鑰，請在該聊天室的眼睛預覽分開撤銷。
+5. [歷史分頁](JC-1.13.md#history)限本機可見快取。每頁重新查核授權。附件、收回原文、標為已讀、送出與刪除訊息均不在這把金鑰的能力範圍。
 
 ## Source · 2026-12-16
 
@@ -31,11 +41,11 @@
 4. 眼睛旁的綠點表示有待審草稿。展開預覽，往下捲到草稿，按「審閱與編輯」。可取消、儲存或確認送出。自 [v1.11.0](#jc-111) 起，取消或關閉時會先確認是否放棄修改。人工儲存後，由你接手該草稿。
 5. 確認送出才會把該版本移入傳送佇列。遇到逾時先查看聊天室與佇列，避免再次傳送。送出回覆會讓對方看見你有回應。
 
-### Agent 授權
+### 單一聊天室授權（相容模式）
 
-預設不授權。展開預覽底部的 Agent，授權此聊天室「唯讀」或「閱讀與草稿」，再複製 LINEY_TOKEN。每個聊天室同時只有一把有效金鑰。重新授權會換發金鑰，舊稿留在桌面待審。撤銷、清除歷史或登出會終止對應授權。關閉預覽並不撤銷授權。
+預設不授權。展開預覽底部的 Agent，授權此聊天室「唯讀」或「閱讀與草稿」，再複製 LINEY_TOKEN。每個聊天室同時只有一把此類金鑰，另可有獨立的 [Agent 金鑰](#jc-113)。重新授權會換發金鑰，舊稿留在桌面待審。撤銷、清除歷史或登出會終止對應授權。關閉預覽並不撤銷授權。
 
-金鑰與訊息都可能被剪貼簿歷史保留。只交給受信任的本機工具，使用秘密管理功能注入金鑰。請勿貼到聊天、命令參數、Git 或 MCP 設定檔。多個聊天室的金鑰以逗號分隔，最多 64 把。只需檢視時請授予唯讀。遠端模型可能取得工具回傳的訊息，接入前需另行決定資料分享範圍。
+金鑰與訊息都可能被剪貼簿歷史保留。只交給受信任的本機工具，使用秘密管理功能注入金鑰。請勿貼到聊天、命令參數、Git 或 MCP 設定檔。舊式單一聊天室金鑰可用逗號分隔，最多 64 把。具名 Agent 一次只用一把，不能混用。只需檢視時請授予唯讀。遠端模型可能取得工具回傳的訊息，接入前需另行決定資料分享範圍。
 
 權限限制適用於本介面。同一 Linux 使用者身分下，能執行任意 shell、控制桌面或存取鑰匙圈的程式具有更大的權限。需要強制隔離時，請將 Agent 限制為只使用受控工具。
 
@@ -72,7 +82,7 @@ MCP 用戶端以 stdio 啟動 `node /absolute/path/to/automation/liney.mjs mcp`�
 
 ### Local API v1
 
-One JSON line per connection to `agent.sock` inside the private profile. The socket accepts only the automation request envelope. The desktop bridge retains its own methods. The Engine verifies the active account and room grants on each call. See [TypeScript types](../automation/sdk.d.mts) and [MCP schemas](../automation/liney.mjs).
+One JSON line per connection to `agent.sock` inside the private profile. The socket accepts only the automation request envelope. The desktop bridge retains its own methods. The Engine verifies the active account and effective chat permissions on each call. See [TypeScript types](../automation/sdk.d.mts) and [MCP schemas](../automation/liney.mjs).
 
 ```json
 {"version":1,"method":"messages.list","tokens":["<room capability>"],"params":{"chatId":"ROOM","limit":20}}
@@ -82,6 +92,7 @@ One JSON line per connection to `agent.sock` inside the private profile. The soc
 | --- | --- | --- |
 | chats.list | unreadOnly? | Chat[] in descending activity order |
 | messages.list | chatId, limit? (1–100, default 50) | Message[] in chronological order |
+| messages.history | chatId, before?, limit? | Named agent only. Cached messages in chronological order, up to 100 per page |
 | messages.search | query, chatId? | Up to 100 matching cached messages with chatId |
 | drafts.list | chatId | Draft[] owned by this grant |
 | drafts.show | chatId, id | Draft |
@@ -365,7 +376,7 @@ python3 scripts/jc-install-preview.py \
 
 *隔離測試以合成訊息呈現兩份文字。選好內容後仍須另行儲存或確認送出。*
 
-[英文版草稿比對圖解](../README.md#draft-review)中的 **Keep my text** 對應「保留我的文字」，**Save and take over** 對應「儲存並接手」。
+[英文版草稿比對圖解](images/jc-draft-review-en.png)中的 **Keep my text** 對應「保留我的文字」，**Save and take over** 對應「儲存並接手」。
 
 圖中是實作後的 React 預覽，使用模擬 bridge 和虛構訊息。比較完成前，「儲存並接手」與「確認送出」均停用。右下角「標為已讀」仍是另一個操作。
 
@@ -450,7 +461,7 @@ GX10 已由原來的桌面選單啟動 v1.12.0。桌面沿用原 profile。兩�
 
 #### 如何辨認兩種倒數
 
-[README 的兩個畫面](../README.md#temporary-access)分別顯示不同任務。先看聊天室名稱，再看按鈕，確認目前可以停止通知或取消圖片配對。
+[通知](images/jc-watch-controls.png)與[圖片](images/jc-image-review.png)畫面分別顯示不同任務。先看聊天室名稱，再看按鈕，確認目前可以停止通知或取消圖片配對。
 
 | 畫面 | 判讀方式 |
 | --- | --- |
