@@ -10,7 +10,9 @@ on:
       - "src/**"
       - "package.json"
       - "package-lock.json"
-      - "scripts/electron-stage-helpers.mjs"
+      - "scripts/**"
+      - "automation/**"
+      - "bun.lock"
       - "vite.config.ts"
       - ".github/workflows/electron-react-preview.yml"
   pull_request:
@@ -20,7 +22,9 @@ on:
       - "src/**"
       - "package.json"
       - "package-lock.json"
-      - "scripts/electron-stage-helpers.mjs"
+      - "scripts/**"
+      - "automation/**"
+      - "bun.lock"
       - "vite.config.ts"
       - ".github/workflows/electron-react-preview.yml"
   workflow_dispatch:
@@ -31,7 +35,17 @@ permissions:
 jobs:
   linux-electron:
     name: React + LINEJS Worker + packaged Electron
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            folder: linux-unpacked
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            folder: linux-arm64-unpacked
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -52,10 +66,10 @@ jobs:
         run: npm run electron:engine
       - name: Build existing React and CSS through Electron adapters
         run: npm run electron:web
-      - name: Existing Engine tests
-        run: npm run test:unit
       - name: Download verified native helpers for single-file packaging
         run: npm run electron:helpers
+      - name: Test Engine and automation with compiled helpers
+        run: bun test --timeout 30000 engine tests/jc-cli.test.ts
       - name: Verify native helpers can run without missing shared libraries
         run: |
           for helper in liney-media liney-audio liney-screen liney-screen-wayland liney-screen-x11; do
@@ -95,7 +109,7 @@ jobs:
           chmod 700 "$LINEY_JC_TEST_ROOT"
           export LINEY_DISABLE_AUTO_RESTORE=1 LINEY_ELECTRON_SMOKE=1
           set +e
-          timeout -k 2s 45s xvfb-run -a --server-args="-screen 0 1280x800x24" release-electron/linux-unpacked/liney-jc-preview > /tmp/liney-packaged-smoke.log 2>&1
+          timeout -k 2s 45s xvfb-run -a --server-args="-screen 0 1280x800x24" release-electron/${{ matrix.folder }}/liney-jc-preview > /tmp/liney-packaged-smoke.log 2>&1
           smoke_status=$?
           set -e
           cat /tmp/liney-packaged-smoke.log
@@ -114,18 +128,26 @@ jobs:
           rm -rf "$LINEY_JC_TEST_ROOT"
       - name: Verify bundled unpacked helpers
         run: |
-          native=release-electron/linux-unpacked/resources/app.asar.unpacked/electron/native
+          native=release-electron/${{ matrix.folder }}/resources/app.asar.unpacked/electron/native
           for helper in liney-media liney-audio liney-screen liney-screen-wayland liney-screen-x11; do
             test -x "$native/$helper"
             ! ldd "$native/$helper" | grep -q 'not found'
           done
           "$native/liney-media" --liney-keyring-probe | grep -q '"available":'
+      - name: Package per-user Preview and inspect installed CLI
+        run: |
+          python3 scripts/jc-user-deb.py
+          export HOME="$(mktemp -d)"
+          export XDG_CONFIG_HOME="$HOME/config" XDG_DATA_HOME="$HOME/data"
+          python3 scripts/jc-install-preview.py release-electron/*.deb "$(cut -d' ' -f1 release-electron/*.deb.sha256)" --install-cli
+          "$HOME/.local/bin/liney-jc" --version --json
       - name: Checksums
-        run: sha256sum release-electron/*.AppImage > release-electron/SHA256SUMS
+        run: sha256sum release-electron/*.deb release-electron/*.AppImage > release-electron/SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: liney-jc-linux-preview
+          name: liney-jc-linux-preview-${{ matrix.arch }}
           path: |
+            release-electron/*.deb
             release-electron/*.AppImage
             release-electron/SHA256SUMS
           if-no-files-found: error

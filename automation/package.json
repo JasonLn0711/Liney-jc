@@ -3,7 +3,16 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "exports": { "types": "./sdk.d.mts", "default": "./sdk.mjs" },
-  "bin": { "liney": "./liney.mjs" },
-  "engines": { "node": ">=22" }
+  "exports": {
+    "types": "./sdk.d.mts",
+    "default": "./sdk.mjs"
+  },
+  "bin": {
+    "liney": "./liney.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "jc": "1.10.0",
+  "build": "1.3.25-jc.12"
 }

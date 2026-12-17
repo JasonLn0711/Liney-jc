@@ -9,6 +9,8 @@ test("JC versions advance independently and refuse mismatched build metadata", (
   const run = (...args: string[]) => execFileSync("node", [resolve("scripts/jc-version.mjs"), ...args], {cwd, stdio:"pipe"});
   try {
     mkdirSync(join(cwd, "electron"));
+    mkdirSync(join(cwd, "automation"));
+    copyFileSync("automation/package.json",join(cwd,"automation/package.json"));
     for (const file of ["package.json","package-lock.json","electron/jc-releases.json"]) copyFileSync(file,join(cwd,file));
     const latest = () => JSON.parse(readFileSync(join(cwd,"electron/jc-releases.json"),"utf8")).at(-1);
     const [major,minor,patch] = latest().version.split(".").map(Number);

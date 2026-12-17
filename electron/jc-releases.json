@@ -9,5 +9,6 @@
   {"version":"1.6.0","build":"1.3.25-jc.8","date":"2026-12-16","change":"Retain local incoming message history and review recalled versions"},
   {"version":"1.7.0","build":"1.3.25-jc.9","date":"2026-12-16","change":"Preview LINE emoji, stickers, photos and videos in the selected language"},
   {"version":"1.8.0","build":"1.3.25-jc.10","date":"2026-12-16","change":"Show recipient photos and three-day friend shortcuts, label Reply and Forward, and browse chats with arrow keys"},
-  {"version":"1.9.0","build":"1.3.25-jc.11","date":"2026-12-16","change":"Copy a message or hold and drag to copy a timestamped conversation with sender names"}
+  {"version":"1.9.0","build":"1.3.25-jc.11","date":"2026-12-16","change":"Copy a message or hold and drag to copy a timestamped conversation with sender names"},
+  {"version":"1.10.0","build":"1.3.25-jc.12","date":"2026-12-17","change":"Dual-architecture Preview and local CLI diagnostics"}
 ]

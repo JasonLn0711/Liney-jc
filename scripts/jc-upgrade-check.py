@@ -10,6 +10,8 @@ import tempfile
 os.umask(0o077)
 root = Path(__file__).resolve().parents[1]
 old = root / "release-electron/LineyJC-Electron-Preview-1.3.25-jc.6-amd64.deb"
+if len(sys.argv) > 2:
+    old = Path(sys.argv[2]).resolve()
 new = Path(sys.argv[1]).resolve()
 
 # Instrument only disposable copies of the packaged smoke branch.
@@ -84,7 +86,7 @@ with tempfile.TemporaryDirectory() as name:
         with package.open("rb") as stream:
             sha = hashlib.file_digest(stream,"sha256").hexdigest()
         run("python3","scripts/jc-install-preview.py",package,sha,"--autostart")
-        exe = Path(next(line for line in startup.read_text().splitlines() if line.startswith("Exec="))[6:-1])
+        exe = Path(next(line for line in startup.read_text().splitlines() if line.startswith("Exec="))[6:-1]).resolve()
         if package == old:
             legacy.write_text(f'[Desktop Entry]\nType=Application\nName=Liney JC\nExec="{exe}"\nX-GNOME-Autostart-enabled=true\nTerminal=false\n')
         else:

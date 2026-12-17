@@ -1,7 +1,7 @@
 {
   "name": "liney-jc",
   "private": true,
-  "version": "1.3.25-jc.11",
+  "version": "1.3.25-jc.12",
   "license": "LicenseRef-TLL-1.1",
   "type": "module",
   "scripts": {
@@ -162,6 +162,7 @@
           "sdk.mjs",
           "sdk.d.mts",
           "liney.mjs",
+          "liney",
           "package.json"
         ]
       },
