@@ -12,5 +12,6 @@
   {"version":"1.9.0","build":"1.3.25-jc.11","date":"2026-12-16","change":"Copy a message or hold and drag to copy a timestamped conversation with sender names"},
   {"version":"1.10.0","build":"1.3.25-jc.12","date":"2026-12-17","change":"Dual-architecture Preview and local CLI diagnostics"},
   {"version":"1.11.0","build":"1.3.25-jc.13","date":"2026-12-17","change":"Shared Local API v1 contracts and conflict-safe desktop draft handoff"},
-  {"version":"1.12.0","build":"1.3.25-jc.14","date":"2026-12-17","change":"Pair a local tool for time-limited arrival alerts or a single reviewed PNG in the room preview."}
+  {"version":"1.12.0","build":"1.3.25-jc.14","date":"2026-12-17","change":"Pair a local tool for time-limited arrival alerts or a single reviewed PNG in the room preview."},
+  {"version":"1.13.0","build":"1.3.25-jc.15","date":"2026-12-17","change":"Manage one key per agent, choose chats and page through local history"}
 ]
