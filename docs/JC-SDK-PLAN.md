@@ -7,7 +7,7 @@
 
 **v1.11.0 本機執行更新**　[共用操作契約與草稿交接](superpowers/specs/2026-12-17-jc-v1.11.0-design.md) · [離線互動原型](superpowers/specs/2026-12-17-jc-v1.11.0.html)。[本機執行與驗收](JC-AUTOMATION.md#jc-111)涵蓋 ARM64 Preview 1.3.25-jc.13、SDK 1.1.0、[Local API v1](JC-LOCAL-API.md)、草稿交接及升降版。已保留原有 profile 和舊版程式。
 
-**v1.12.0 本機執行更新**　[限時新訊息通知與單次圖片交付的 SRS／SDD](superpowers/specs/2026-12-17-jc-v1.12.0-design.md) · [離線互動原型](superpowers/specs/2026-12-17-jc-v1.12.0.html) · [驗收矩陣](superpowers/specs/2026-12-17-jc-v1.12.0-design.md#verify112)。GX10 桌面已切換至 ARM64 Preview 1.3.25-jc.14，沿用原 profile。SDK 1.2.0 透過 `@liney-jc/sdk/session` 支援限時通知及單次圖片交付。每次配對限一個用途，原八項 Local API 與 MCP 工具維持不變。[操作、原始指示與安全界線](JC-AUTOMATION.md#jc-112) · [安裝及回退](JC-AUTOMATION.md#jc-112-profile) · [實測與待驗項目](JC-AUTOMATION.md#jc-112-results)。
+**v1.12.0 本機執行更新**　[限時新訊息通知與單次圖片交付的 SRS／SDD](superpowers/specs/2026-12-17-jc-v1.12.0-design.md) · [離線互動原型](superpowers/specs/2026-12-17-jc-v1.12.0.html) · [驗收矩陣](superpowers/specs/2026-12-17-jc-v1.12.0-design.md#verify112)。GX10 桌面已切換至 ARM64 Preview 1.3.25-jc.14，沿用原 profile。SDK 1.2.0 透過 `@liney-jc/sdk/session` 支援限時通知及單次圖片交付。每次配對限一個用途，原八項 Local API 與 MCP 工具維持不變。[操作、原始指示與安全界線](JC-AUTOMATION.md#jc-112) · [安裝及回退](JC-AUTOMATION.md#jc-112-profile) · [實測與待驗項目](JC-AUTOMATION.md#jc-112-results) · [Rust 與資安評估](superpowers/specs/2026-12-17-jc-v1.12.0-design.md#rust-review)。
 
 ## 一、原始紀錄
 
