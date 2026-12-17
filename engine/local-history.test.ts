@@ -60,7 +60,7 @@ test("opt in, import, edit stamps, recall, replay, restart, zero normal/agent ex
   expect(db.preview(a, chatId).messages).toHaveLength(0);
   const { token } = db.review(a, chatId, "access.set", { scope: "draft" }) as { token: string };
   const agent = (method: string) =>
-    db.automate(a, { version: 1, tokens: [token], method, params: { query: sentinel, chatId, id } });
+    db.automate(a, { version: 1, tokens: [token], method, params: method === "messages.search" ? { query: sentinel, chatId } : { chatId } });
   expect(agent("messages.search")).toEqual([]);
   expect(agent("messages.list")).toEqual([]);
   expect(() => agent("localhistory.get")).toThrow();

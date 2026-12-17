@@ -1,55 +1,96 @@
 import { connect } from "node:net";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, isAbsolute } from "node:path";
 import { lstatSync } from "node:fs";
 
+export class LineyError extends Error {
+  constructor(code) {
+    super({
+      LOCAL_SETUP: "Check the private profile and LINEY_TOKEN.",
+      NOT_CONNECTED: "Open Liney JC Preview and check the profile.",
+      OUTCOME_UNKNOWN: "Check the desktop draft before retrying.",
+      INVALID_INPUT: "Check parameters and input size.",
+      UNAVAILABLE: "Check access, parameters and the current draft revision.",
+    }[code]);
+    this.code = code;
+  }
+}
+
+function profile() {
+  return process.env.LINEY_DIR ||
+    join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "liney-jc-preview");
+}
+
+export function inspectProfile(dir = profile()) {
+  if (!isAbsolute(dir)) return "unsafe";
+  try {
+    for (const [file, type] of [[dir, "isDirectory"], [join(dir, "agent.sock"), "isSocket"]]) {
+      const stat = lstatSync(file);
+      if (!stat[type]() || stat.uid !== process.getuid() || (stat.mode & 0o077)) return "unsafe";
+    }
+    return "ok";
+  } catch (error) {
+    return error.code === "ENOENT" ? "missing" : "unsafe";
+  }
+}
+
 export class Liney {
-  static connect({
-    dir = process.env.LINEY_DIR ||
-      join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "liney-jc-preview"),
-    token = process.env.LINEY_TOKEN,
-  } = {}) {
+  static connect({dir = profile(), token = process.env.LINEY_TOKEN} = {}) {
     const tokens = token?.split(",").filter(Boolean);
-    if (!tokens?.length) throw new Error("Set LINEY_TOKEN for authorized rooms");
-    const info = lstatSync(dir);
-    const path = join(dir, "agent.sock");
-    const file = lstatSync(path);
-    if (
-      !info.isDirectory() ||
-      !file.isSocket() ||
-      [info, file].some((s) => s.uid !== process.getuid() || s.mode & 0o077)
-    )
-      throw new Error("Private socket required");
+    if (!tokens?.length || tokens.length > 64 || tokens.some(t => !/^[a-f0-9]{64}$/.test(t)))
+      throw new LineyError("LOCAL_SETUP");
+    function check() {
+      const state = inspectProfile(dir);
+      if (state !== "ok") throw new LineyError(state === "missing" ? "NOT_CONNECTED" : "LOCAL_SETUP");
+    }
+    check();
     function request(method, params = {}) {
       return new Promise((resolve, reject) => {
-        const payload = JSON.stringify({ version: 1, method, params, tokens }) + "\n";
-        const socket = connect(path);
-        let response = "";
-        socket.setTimeout(12000, () => socket.destroy(new Error("Liney timed out")));
+        check();
+        // Allow passing a returned Draft as a revision reference without forwarding its body.
+        if (method === "drafts.update" || method === "drafts.discard") {
+          params = {...params};
+          delete params.replyTo;
+          if (method === "drafts.discard") delete params.text;
+        }
+        const payload = JSON.stringify({version:1, method, params, tokens}) + "\n";
+        if (payload.length > 32768) throw new LineyError("INVALID_INPUT");
+        const writing = ["drafts.create","drafts.update","drafts.discard"].includes(method);
+        const socket = connect(join(dir, "agent.sock"));
+        let response = "", sent = false;
+        const fail = () => {
+          reject(new LineyError(sent ? (writing ? "OUTCOME_UNKNOWN" : "UNAVAILABLE") : "NOT_CONNECTED"));
+          socket.destroy();
+        };
+        const deadline = setTimeout(fail, 12000);
+        socket.once("close", () => clearTimeout(deadline));
+        socket.once("error", fail);
         socket.setEncoding("utf8");
-        socket.on("error", reject);
-        socket.on("connect", () => socket.write(payload));
-        socket.on("data", (chunk) => {
-          response += chunk;
-          if (response.length > 8 * 1024 * 1024) socket.destroy(new Error("Response too large"));
+        socket.once("connect", () => {
+          sent = true;
+          socket.write(payload);
         });
-        socket.on("end", () => {
+        socket.on("data", chunk => {
+          response += chunk;
+          if (response.length > 8 * 1024 * 1024) fail();
+        });
+        socket.once("end", () => {
           try {
             const packet = JSON.parse(response);
-            if (packet.version !== 1 || packet.ok !== true) throw new Error("Denied");
+            if (packet.version !== 1) return fail();
+            if (packet.ok === false) return reject(new LineyError("UNAVAILABLE"));
+            if (packet.ok !== true || !Object.hasOwn(packet, "result")) return fail();
             resolve(packet.result);
-          } catch {
-            reject(new Error("Check access, parameters and the current draft revision"));
-          }
+          } catch { fail(); }
         });
       });
     }
     const group = (name, actions) =>
-      Object.fromEntries(actions.map((action) => [action, (p) => request(name + "." + action, p)]));
+      Object.fromEntries(actions.map(action => [action, p => request(name + "." + action, p)]));
     return {
       chats: group("chats", ["list"]),
-      messages: group("messages", ["list", "search"]),
-      drafts: group("drafts", ["list", "show", "create", "update", "discard"]),
+      messages: group("messages", ["list","search"]),
+      drafts: group("drafts", ["list","show","create","update","discard"]),
     };
   }
 }

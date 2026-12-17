@@ -140,7 +140,8 @@ test("hidden, recalled and failed messages stay private, human edits take owners
     expect(request("drafts.list")).toEqual([]);
     expect(() => request("drafts.discard", { id: d.id, revision: 2 })).toThrow();
     const other = request("drafts.create", { text: "another" });
-    expect(request("drafts.discard", other)).toEqual({ discarded: true });
+    expect(() => request("messages.list", { extra: true })).toThrow();
+    expect(request("drafts.discard", {id: other.id, revision: other.revision})).toEqual({ discarded: true });
     db.setHiddenItem(account, "chat", chatId, true);
     expect(() => request("messages.list")).toThrow();
     db.setHiddenItem(account, "chat", chatId, false);

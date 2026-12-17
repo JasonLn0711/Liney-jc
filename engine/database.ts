@@ -1801,6 +1801,23 @@ export class LineyDatabase {
     if (!rooms.size) throw new Error("Denied");
     const {method, params:p} = request;
     if (!p || typeof p !== "object" || Array.isArray(p)) throw new Error("Invalid params");
+    const fields: Record<string, string[]> = {
+      "chats.list": ["unreadOnly"],
+      "messages.search": ["chatId", "query"],
+      "messages.list": ["chatId", "limit"],
+      "drafts.list": ["chatId"],
+      "drafts.show": ["chatId", "id"],
+      "drafts.create": ["chatId", "text", "replyTo"],
+      "drafts.update": ["chatId", "id", "revision", "text"],
+      "drafts.discard": ["chatId", "id", "revision"],
+    };
+    if (typeof method !== "string" || !Object.hasOwn(fields, method) ||
+        Object.keys(request).some(k => !["version", "tokens", "method", "params"].includes(k)) ||
+        Object.keys(p).some(k => !fields[method].includes(k)) ||
+        (p.unreadOnly !== undefined && typeof p.unreadOnly !== "boolean") ||
+        (p.replyTo !== undefined && (typeof p.replyTo !== "string" || !p.replyTo)) ||
+        (p.revision !== undefined && (!Number.isSafeInteger(p.revision) || p.revision < 1)))
+      throw new Error("Invalid request");
     if (method === "chats.list") return [...rooms].map(id => {
       const {name,kind,unread,latest} = this.preview(account,id,1);
       return {id,name,kind,unread,latest};

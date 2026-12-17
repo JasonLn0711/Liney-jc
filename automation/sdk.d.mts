@@ -26,3 +26,8 @@ export declare class Liney {
     };
   };
 }
+export declare class LineyError extends Error {
+  readonly code: "LOCAL_SETUP" | "NOT_CONNECTED" | "INVALID_INPUT" | "UNAVAILABLE" | "OUTCOME_UNKNOWN";
+  constructor(code: LineyError["code"]);
+}
+export declare function inspectProfile(dir?: string): "ok" | "missing" | "unsafe";

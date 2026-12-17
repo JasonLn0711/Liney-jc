@@ -11,7 +11,8 @@ export function serveAutomation(dir, dispatch) {
   if (lstatSync(path, { throwIfNoEntry: false })?.isSocket()) unlinkSync(path);
   const server = createServer((socket) => {
     socket.on("error", () => socket.destroy());
-    socket.setTimeout(10000, () => socket.destroy());
+    const deadline = setTimeout(() => socket.destroy(), 10000);
+    socket.once("close", () => clearTimeout(deadline));
     socket.setEncoding("utf8");
     let input = "";
     socket.on("data", async (chunk) => {
