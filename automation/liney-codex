@@ -1,0 +1,67 @@
+#!/usr/bin/python3 -I
+"""Store a Liney agent key in Secret Service and launch the bundled CLI or MCP."""
+import getpass
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import warnings
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print("liney-codex pair | forget | status | mcp | <liney CLI arguments>\n"
+              "pair saves one agent key in the default login keyring. "
+              "forget removes this local copy. Revoke access in Liney Settings.")
+        return
+    try:
+        import gi
+        gi.require_version("Secret", "1")
+        from gi.repository import Secret, GLib
+    except (ImportError, ValueError):
+        sys.exit("Requires system Python with PyGObject and libsecret.")
+    schema = Secret.Schema.new("local.liney.JC.Codex", Secret.SchemaFlags.NONE,
+                               {"client": Secret.SchemaAttributeType.STRING})
+    attributes = {"client": "Codex"}
+    cli = str(Path(__file__).resolve().with_name("liney"))
+    env = {k: os.environ[k] for k in ("HOME", "PATH", "XDG_DATA_HOME") if k in os.environ}
+    try:
+        if args[0] in ("pair", "forget") and len(args) != 1:
+            sys.exit("Use pair or forget without arguments. Never pass a key on the command line.")
+        if args == ["forget"]:
+            Secret.password_clear_sync(schema, attributes, None)
+            print("Local key removed. Revoke the grant in Liney to disable other copies.", file=sys.stderr)
+            return
+        if args == ["pair"]:
+            if not sys.stdin.isatty():
+                sys.exit("Run pair from a private terminal.")
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            token = getpass.getpass("Paste the Codex LINEY_TOKEN (hidden): ").strip()
+            if not re.fullmatch("[0-9a-f]{64}", token):
+                sys.exit("Expected one Liney key.")
+            print("Checking access with Liney…", file=sys.stderr)
+            check = subprocess.run([cli, "status"], env={**env, "LINEY_TOKEN": token},
+                                   timeout=20, capture_output=True)
+            if check.returncode:
+                sys.exit("Access check failed. Check Liney Preview, Node 22+ and the grant.")
+            count = json.loads(check.stdout)["authorizedRooms"]
+            if not Secret.password_store_sync(schema, attributes, Secret.COLLECTION_DEFAULT,
+                                              "Liney JC · Codex", token, None):
+                sys.exit("Could not save the key.")
+            if Secret.password_lookup_sync(schema, attributes, None) != token:
+                sys.exit("Keyring verification failed.")
+            print(f"Keyring verified. Authorized chats: {count}", file=sys.stderr)
+            return
+        token = Secret.password_lookup_sync(schema, attributes, None)
+        if not token:
+            sys.exit("No Codex key. Run liney-codex pair in a private terminal.")
+        os.execve(cli, [cli, *args], {**env, "LINEY_TOKEN": token})
+    except (EOFError, KeyboardInterrupt):
+        sys.exit("Cancelled.")
+    except (GLib.Error, OSError, getpass.GetPassWarning, ValueError, subprocess.TimeoutExpired):
+        sys.exit("Could not complete operation. Check your login keyring, terminal and Liney CLI.")
+
+if __name__ == "__main__":
+    main()
