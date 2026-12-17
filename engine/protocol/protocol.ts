@@ -64,7 +64,7 @@ export const RPC_METHODS = [
   "album.photos",
   "album.photo.preview",
   "call.history",
-  "drafts.rooms", "preview.get", "access.set", "drafts.create", "drafts.update", "drafts.discard",
+  "clients.list","clients.create","clients.update","clients.rotate","clients.revoke","drafts.rooms", "preview.get", "access.set", "drafts.create", "drafts.update", "drafts.discard",
   "message.list",
   "message.history",
   "message.search",

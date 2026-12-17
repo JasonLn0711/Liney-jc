@@ -876,7 +876,7 @@ app.whenReady().then(async()=>{
       "friend.hide","friend.remove","friend.block","message.delete","message.unsend"].includes(method)
       || /^localhistory\.(clear|erase|delete|reset|purge)/.test(method)) void toolSessions.stop("REVOKED");
     if (method === "auth.logout") releaseFiles();
-    if(method.startsWith("localhistory.") || method.startsWith("drafts.") ||
+    if(method.startsWith("clients.") || method.startsWith("localhistory.") || method.startsWith("drafts.") ||
        ["preview.get","preview.media","access.set","chat.mark_read","chat.markRead"].includes(method) ||
        (method==="media.preview" && params?.fromPreview) ||
        (method==="message.send" && params?.draftRevision!==undefined)){

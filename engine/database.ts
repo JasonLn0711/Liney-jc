@@ -1,3 +1,4 @@
+import {manageClients, resolveClient, roomClients} from "./client-grants";
 import {draftText, parameters, operation, project, resultFor} from "../automation/contract.mjs";
 import {stickerUrlFromRaw} from "./sticker";
 import {LocalHistory} from "./local-history";
@@ -10,6 +11,7 @@ import { normalizeJsonValue, parseJsonValue } from "./serialization";
 import { flexAltText } from "./flex";
 import { previewEmojiFromRaw, type PreviewEmoji } from "./preview-emoji";
 
+type DatabaseHistoryRow = {id:string;text:string|null;is_mine:number;created_time:number;sender_name:string|null;content_type:number|null};
 export type ChatKind = "dm" | "group" | "openchat";
 export type ChatHistoryState = "available" | "new" | "unavailable";
 export type TalkIdentityAlias = { aliasMid: string; canonicalMid: string };
@@ -1739,6 +1741,10 @@ export class LineyDatabase {
       .all(account).map((row: {id:string}) => row.id);
   }
 
+  clients(account:string, method:string, params:Record<string,unknown>={}) {
+    return this.transactionResult(()=>manageClients(this.db,account,method,params),method==="clients.list");
+  }
+
   revokeAgents(account: string) {
     this.db.query("DELETE FROM agent_grants WHERE account_id=?").run(account);
   }
@@ -1787,9 +1793,9 @@ export class LineyDatabase {
     return this.transactionResult(() => this.reviewInTransaction(account, chatId, action, params, false), action==="preview.get" || action==="drafts.outcome");
   }
 
-  private reviewInTransaction(account: string, chatId: string, action: string, params: Record<string, unknown>, agent: boolean) {
+  private reviewInTransaction(account: string, chatId: string, action: string, params: Record<string, unknown>, agent: false | {digest:string; scope:string}) {
     const room = this.preview(account, chatId, 100,!agent && action==="preview.get");
-    const grant = this.db.query("SELECT digest, scope FROM agent_grants WHERE account_id=? AND chat_id=?")
+    const grant = agent || this.db.query("SELECT digest, scope FROM agent_grants WHERE account_id=? AND chat_id=? AND scope IN ('read','draft')")
       .get(account, chatId) as {digest:string;scope:string} | null;
     if (!agent && action === "access.set") {
       if (params.scope === "off") {
@@ -1811,13 +1817,15 @@ export class LineyDatabase {
       if (saved) return {state:"draft", revision:saved.revision};
       return {state:"unknown"};
     }
+    const clients = !agent && action==="preview.get" ? roomClients(this.db,account,chatId,room.kind) : new Map<string,string>();
     const visible = drafts.filter(d => !agent || d.owner === grant?.digest)
        .map(({id,text,replyTo,revision,owner}) => {
         const draft = project("Draft", {id,text,replyTo,revision,chatId});
         return agent ? draft : {...draft, source:owner === "" ? "desktop" :
-          owner === grant?.digest ? "tool" : owner ? "previous" : "unknown"};
+          owner === grant?.digest || clients.has(owner) ? "tool" : owner ? "previous" : "unknown",
+          ...(clients.has(owner)?{agentName:clients.get(owner)}:{})};
       });
-    if (!agent && action === "preview.get") return {...room, drafts:visible, scope:grant?.scope ?? "off"};
+    if (!agent && action === "preview.get") return {...room, agents:[...clients.values()], drafts:visible, scope:grant?.scope ?? "off"};
     if (action === "drafts.list") return visible;
     const existing = visible.find(d => d.id === params.id);
     if (action === "drafts.show" && existing) return existing;
@@ -1865,35 +1873,76 @@ export class LineyDatabase {
   private authorizedOperation(account: string, request: any, p: Record<string,any>) {
     if (request?.version !== 1 || !Array.isArray(request.tokens) || !request.tokens.length || request.tokens.length > 64)
       throw new Error("Denied");
-    const rooms = new Set<string>();
+    const rooms = new Map<string,{digest:string; scope:string}>();
+    let client: ReturnType<typeof resolveClient> | undefined;
     for (const token of request.tokens) {
       if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) throw new Error("Denied");
-      const row = this.db.query("SELECT chat_id FROM agent_grants WHERE account_id=? AND digest=? AND scope IN ('read','draft')")
-        .get(account, createHash("sha256").update(token).digest("hex")) as {chat_id:string}|null;
-      if (row) rooms.add(row.chat_id);
+      const row = this.db.query("SELECT chat_id,digest,scope FROM agent_grants WHERE account_id=? AND digest=?")
+        .get(account, createHash("sha256").update(token).digest("hex")) as {chat_id:string;digest:string;scope:string}|null;
+      if (!row) continue;
+      if (row.scope==="read" || row.scope==="draft") rooms.set(row.chat_id,row);
+      else {
+        if (request.tokens.length!==1) throw Error("Use one agent key");
+        client=resolveClient(this.db,account,row);
+        for (const room of client.rooms) rooms.set(room.id,client);
+      }
     }
     for (const hidden of this.listHiddenItems(account, "chat")) rooms.delete(hidden.id);
-    if (!rooms.size) throw new Error("Denied");
+    if (!rooms.size && !client) throw new Error("Denied");
     const {method} = request;
     if (Object.keys(request).some(k=>!["version","tokens","method","params"].includes(k))) throw Error("Invalid request");
-    // Set iteration + stable sort preserve first grant order for equal timestamps.
-    if (method === "chats.list") return [...rooms].map(id => {
+    if (client && method==="chats.list") return client.rooms.filter(c=>!p.unreadOnly || c.unread>0);
+    // Map iteration preserves legacy grant order for equal timestamps.
+    if (method === "chats.list") return [...rooms.keys()].map(id => {
       const {name,kind,unread,latest} = this.preview(account,id,1);
       return {id,name,kind,unread,latest};
     }).filter(c => !p.unreadOnly || c.unread > 0).sort((a,b) => b.latest-a.latest);
     if (method === "messages.search") {
       if (p.chatId !== undefined && !rooms.has(p.chatId)) throw new Error("Invalid search");
-      return [...rooms].filter(id => !p.chatId || p.chatId === id).flatMap(chatId =>
+      if (client && !p.chatId) {
+        // One bounded result set, even when a grant spans thousands of rooms.
+        const needle=p.query.trim().replace(/[\\%_]/g,(c:string)=>"\\"+c);
+        const rows=this.db.query(`
+          SELECT m.chat_id AS chatId, m.id, m.text, m.is_mine, m.created_time, m.sender_name
+          FROM json_each(?) allowed JOIN messages m ON m.chat_id=allowed.value
+          WHERE m.account_id=? AND m.unsent=0 AND m.status='sent' AND m.text LIKE ? ESCAPE '\\'
+            AND NOT EXISTS (SELECT 1 FROM hidden_messages h WHERE h.account_id=m.account_id
+              AND h.chat_id=m.chat_id AND h.kind=m.kind AND h.message_id=m.id)
+          ORDER BY m.created_time DESC, allowed.key, m.id DESC LIMIT 100
+        `).all(JSON.stringify([...rooms.keys()]),account,"%"+needle+"%") as (DatabaseHistoryRow & {chatId:string})[];
+        return rows.map(m=>({id:m.id,chatId:m.chatId,text:m.text??"",isMine:Boolean(m.is_mine),
+          createdTime:m.created_time,senderName:m.sender_name??undefined}));
+      }
+      return [...rooms.keys()].filter(id => !p.chatId || p.chatId === id).flatMap(chatId =>
         this.searchMessages(account,chatId,p.query,100,true).map(m => ({...m,chatId})))
         .sort((a,b) => b.createdTime-a.createdTime).slice(0,100);
     }
     if (!rooms.has(p.chatId)) throw new Error("Denied");
+    if (method === "messages.history") {
+      if (!client) throw Error("Agent key required");
+      const anchor = p.before === undefined ? null : this.db.query(`
+        SELECT created_time AS time FROM messages m WHERE account_id=? AND chat_id=? AND id=?
+          AND unsent=0 AND status='sent' AND NOT EXISTS (SELECT 1 FROM hidden_messages h
+            WHERE h.account_id=m.account_id AND h.chat_id=m.chat_id AND h.kind=m.kind AND h.message_id=m.id)`
+      ).get(account,p.chatId,p.before) as {time:number}|null;
+      if (p.before!==undefined && !anchor) throw Error("Refresh history");
+      const rows=this.db.query(`
+        SELECT id,text,is_mine,created_time,sender_name,content_type FROM messages m
+        WHERE account_id=? AND chat_id=? AND status='sent' AND unsent=0
+          AND NOT EXISTS (SELECT 1 FROM hidden_messages h WHERE h.account_id=m.account_id
+            AND h.chat_id=m.chat_id AND h.kind=m.kind AND h.message_id=m.id)
+          ${anchor ? "AND (created_time,id)<(?,?)" : ""}
+        ORDER BY created_time DESC,id DESC LIMIT ?`
+      ).all(account,p.chatId,...(anchor?[anchor.time,p.before]:[]),p.limit??100) as DatabaseHistoryRow[];
+      return rows.reverse().map(m=>({id:m.id,text:m.text??"",isMine:Boolean(m.is_mine),createdTime:m.created_time,
+        senderName:m.sender_name??undefined,contentType:m.content_type??undefined}));
+    }
     if (method === "messages.list") {
       const limit = p.limit ?? 50;
       return this.preview(account,p.chatId,limit).messages;
     }
     if (!method.startsWith("drafts.")) throw new Error("Denied");
-    return this.reviewInTransaction(account,p.chatId,method,p,true);
+    return this.reviewInTransaction(account,p.chatId,method,p,rooms.get(p.chatId)!);
   }
 
   approveDraft(account: string, record: OutboxRecord, revision: number) {

@@ -6801,12 +6801,13 @@ async function handle(request: any) {
     return;
   }
 
-  if (["drafts.rooms","preview.get","drafts.outcome","access.set","drafts.discard","drafts.update","drafts.create","jc.internal.agent"].includes(method)) {
+  if (["clients.list","clients.create","clients.update","clients.rotate","clients.revoke","drafts.rooms","preview.get","drafts.outcome","access.set","drafts.discard","drafts.update","drafts.create","jc.internal.agent"].includes(method)) {
     try {
       if (ACCOUNT_ID === "signed-out" || store.persistenceMode === "locked") throw new Error("Profile unavailable");
       const params = request.params ?? {};
       if (method === "jc.internal.agent" && !parentPort) throw new Error("Unavailable");
-      const result = method === "drafts.rooms" ? database.draftRooms(ACCOUNT_ID)
+      const result = method.startsWith("clients.") ? database.clients(ACCOUNT_ID,method,params)
+        : method === "drafts.rooms" ? database.draftRooms(ACCOUNT_ID)
         : method === "jc.internal.agent" ? database.automate(ACCOUNT_ID,params)
         : database.review(ACCOUNT_ID,String(params.chatId ?? ""),method,params);
       emit({id,ok:true,result});
