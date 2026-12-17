@@ -12,6 +12,9 @@ on:
       - "package-lock.json"
       - "scripts/**"
       - "automation/**"
+      - "contracts/**"
+      - "tests/jc-*.test.ts"
+      - "docs/JC-LOCAL-API.md"
       - "bun.lock"
       - "vite.config.ts"
       - ".github/workflows/electron-react-preview.yml"
@@ -24,6 +27,9 @@ on:
       - "package-lock.json"
       - "scripts/**"
       - "automation/**"
+      - "contracts/**"
+      - "tests/jc-*.test.ts"
+      - "docs/JC-LOCAL-API.md"
       - "bun.lock"
       - "vite.config.ts"
       - ".github/workflows/electron-react-preview.yml"
@@ -63,13 +69,13 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
       - name: Build existing LINEJS Engine for Node Worker
-        run: npm run electron:engine
+        run: npm run jc:contracts && npm run electron:engine
       - name: Build existing React and CSS through Electron adapters
         run: npm run electron:web
       - name: Download verified native helpers for single-file packaging
         run: npm run electron:helpers
       - name: Test Engine and automation with compiled helpers
-        run: bun test --timeout 30000 engine tests/jc-cli.test.ts
+        run: bun test --timeout 30000 engine tests/jc-*.test.ts
       - name: Verify native helpers can run without missing shared libraries
         run: |
           for helper in liney-media liney-audio liney-screen liney-screen-wayland liney-screen-x11; do

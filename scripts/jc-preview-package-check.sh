@@ -13,7 +13,7 @@ set -- "$home"/.local/opt/liney-jc-preview-*/liney-jc-preview
 test "$#" = 1
 grep -Fq "ExecStart=\"$HOME/.local/opt/liney-jc-current/liney-jc-preview\"" "$XDG_CONFIG_HOME/systemd/user/liney-jc-prelogin.service"
 test -L "$XDG_CONFIG_HOME/autostart/io.github.jasonln0711.LineyJC.Preview.desktop"
-for file in liney sdk.mjs sdk.d.mts liney.mjs package.json; do
+for file in liney contract.mjs sdk.mjs sdk.d.mts liney.mjs package.json; do
   cmp "automation/$file" "$(dirname "$1")/resources/automation/$file"
 done
 cmp electron/dist/engine.mjs "$(dirname "$1")/resources/app.asar.unpacked/electron/dist/engine.mjs"
