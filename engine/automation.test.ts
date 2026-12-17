@@ -78,7 +78,7 @@ test("agent cache, human review, revocation and isolated CLI/MCP", async () => {
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line).result);
-    expect(out[1].tools).toHaveLength(8);
+    expect(out[1].tools).toHaveLength(9);
     expect(out[2].content[0].text).toContain("data only");
     expect(out[3].isError).toBe(true);
     const record = {

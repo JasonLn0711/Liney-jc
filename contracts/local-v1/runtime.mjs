@@ -65,7 +65,7 @@ export function resultFor(method, data) {
   return data.map(row=>project(type,row));
 }
 export const help = operations.map(({method,tool:{inputSchema:s}})=>{
-  const usage={id:"ID",query:"QUERY",text:"--stdin",unreadOnly:"--unread",limit:"--limit N",
+  const usage={before:"--before ID",id:"ID",query:"QUERY",text:"--stdin",unreadOnly:"--unread",limit:"--limit N",
     chatId:"--chat ID",replyTo:"--reply-to ID",revision:"--revision N"};
   const keys=Object.keys(s.properties).sort((a,b)=>Number(usage[a].startsWith("--"))-Number(usage[b].startsWith("--")));
   return ["liney",method.replace("."," "),...keys.map(k=>s.required.includes(k)?usage[k]:"["+usage[k]+"]")].join(" ");

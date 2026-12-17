@@ -9,7 +9,7 @@ import {serveAutomation} from "../electron/automation.mjs";
 import {Liney} from "../automation/sdk.mjs";
 import {operations,parameters,resultFor} from "../automation/contract.mjs";
 
-const names = ["chats.list","messages.list","messages.search","drafts.list","drafts.show","drafts.create","drafts.update","drafts.discard"];
+const names = ["chats.list","messages.list","messages.history","messages.search","drafts.list","drafts.show","drafts.create","drafts.update","drafts.discard"];
 const synthetic = "private-synthetic-marker";
 const room = {chatId:"A"};
 function fixture() {
@@ -113,10 +113,12 @@ const rpc=(name:string,params:object,protocolVersion="2025-11-25")=>[
   {id:2,method:"tools/call",params:{name:"liney_"+name.replace(".","_"),arguments:params}},
 ].map(m=>JSON.stringify({jsonrpc:"2.0",...m})).join("\n")+"\n";
 
-test("eight operations produce equivalent results with SDK, CLI and MCP over private sockets",async()=>{
+test("nine operations produce equivalent results with SDK, CLI and MCP over private sockets",async()=>{
   const reports:unknown[][]=[];
   for(const mode of ["sdk","cli","mcp"]){
-    const {db,a}=fixture();
+    const {db}=fixture();
+    const {profile}=db.clients("x","clients.list") as any;
+    const {token:a}=db.clients("x","clients.create",{profile,name:"Codex",scope:"draft",dm:false,group:false,include:["A"],exclude:[]}) as any;
     const dir=mkdtempSync(join(tmpdir(),"jc-parity-"));
     const server=serveAutomation(dir,req=>db.automate("x",req));
     try{
@@ -143,6 +145,8 @@ test("eight operations produce equivalent results with SDK, CLI and MCP over pri
       const chat=["--chat","A"];
       await call("chats.list",{unreadOnly:true},["--unread"]);
       await call("messages.list",{...room,limit:1},[...chat,"--limit","1"]);
+      await call("messages.history",room,chat);
+      await call("messages.history",{...room,before:"104"},[...chat,"--before","104"]);
       await call("messages.search",{query:"meet"},["meet"]);
       const {id}=await call("drafts.create",{...room,text:" initial ",replyTo:"104"},[...chat,"--reply-to","104","--stdin"]);
       await call("drafts.list",room,chat);

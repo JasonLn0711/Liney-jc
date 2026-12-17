@@ -12,6 +12,7 @@ export declare class Liney {
     };
     messages: {
       list(p: { chatId: string; limit?: number }): Promise<Message[]>;
+      history(p: { chatId: string; before?: string; limit?: number }): Promise<Message[]>;
       search(p: { query: string; chatId?: string }): Promise<Match[]>;
     };
     drafts: {

@@ -6,6 +6,7 @@ Generated from contracts/local-v1. Use the SDK, CLI or MCP over the private sock
 | --- | --- | --- | --- | --- | --- |
 | chats.list | – | unreadOnly | Chat[] | read | Latest first. Ties follow grant order. Unread is a room count. |
 | messages.list | chatId | limit | Message[] | read | Last 1–100 cached rows (default 50), then exclude recalled or unsent rows. Oldest first. |
+| messages.history | chatId | before, limit | Message[] | read | Named agent only. Up to 100 visible cached messages, oldest first. Use the first ID as before until empty. |
 | messages.search | query | chatId | Match[] | read | Literal cache search. Latest 100 across rooms. Ties follow grant order, then descending message ID. |
 | drafts.list | chatId | – | Draft[] | owner | Own drafts in creation order. |
 | drafts.show | chatId, id | – | Draft | owner | One visible draft. |

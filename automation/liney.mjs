@@ -84,7 +84,7 @@ async function cli() {
   } = parseArgs({
     allowPositionals: true,
     options: Object.fromEntries(
-      ["chat", "reply-to", "text", "revision", "limit", "unread", "stdin", "json", "help", "version", "error-json", "no-progress"].map((k) => [
+      ["chat", "before", "reply-to", "text", "revision", "limit", "unread", "stdin", "json", "help", "version", "error-json", "no-progress"].map((k) => [
         k,
         { type: ["unread", "stdin", "json", "help", "version", "error-json", "no-progress"].includes(k) ? "boolean" : "string" },
       ]),
@@ -117,6 +117,7 @@ async function cli() {
   if (extra.length || (v.stdin && v.text !== undefined)) throw new LineyError("INVALID_INPUT");
   const p = {
     chatId: v.chat,
+    before: v.before,
     replyTo: v["reply-to"],
     text: v.stdin ? readFileSync(0, "utf8") : v.text,
     limit: v.limit === undefined ? undefined : Number(v.limit),
