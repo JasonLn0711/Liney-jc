@@ -102,7 +102,7 @@ try {
       },
       onEvent: () => () => {},
       window: async () => true,
-      invoke: async key => key === "updater_state" ? {arch:"arm64",jcVersion:"1.12.0",tools:"listening"} : {},
+      invoke: async key => key === "updater_state" ? {arch:"arm64",jcVersion:"1.13.0",tools:"listening"} : {},
       request: async (method, p) => {
         window.calls.push({ method, p:method==="session.confirm"?{language:p.language}:p });
         switch (method) {
@@ -159,6 +159,16 @@ try {
             return messages;
           case "drafts.rooms":
             return [chat.id];
+          case "clients.list":
+            return {profile:"demo",clients:window.agents||[],rooms:[{id:"A",name:"Avery",kind:"dm"},{id:"B",name:"Book club",kind:"group"}]};
+          case "clients.create":
+          case "clients.update":
+            window.agents=[{...p,id:"sample",revision:"r1"}];
+            return p.id?{updated:true}:{token:"sample-only"};
+          case "clients.revoke":
+            window.agents=[];
+            return {revoked:true};
+          case "clients.rotate":return {token:"rotated-sample"};
           case "access.set":
             window.grant = p.scope;
             return p.scope === "off" ? {} : {token:"synthetic"};
@@ -211,6 +221,35 @@ try {
     await page.locator('.rail-button[title="設定"]').first().click();
     await page.getByText("本機工具",{exact:true}).first().click();
     await page.getByText("本機服務執行中，尚未檢查授權").waitFor();
+    const manager=page.locator(".agent-access");
+    const choose=label=>manager.getByRole("button",{name:label,exact:true}).click();
+    await choose("新增 Agent");
+    assert.equal(await manager.locator("select").inputValue(),"read");
+    await manager.getByLabel("所有一對一聊天").check();
+    await manager.getByLabel(/Avery/).uncheck();
+    await manager.getByLabel(/Book club/).check();
+    await choose("建立金鑰");
+    await choose("取消");
+    assert.equal(await page.evaluate(()=>window.agents),undefined);
+    await choose("建立金鑰");
+    await choose("確認");
+    await choose("複製 LINEY_TOKEN");
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),"sample-only");
+    assert.deepEqual(await page.evaluate(()=>window.agents[0].exclude),["A"]);
+    await choose("完成");
+    await manager.locator(".agent-item").click();
+    await manager.locator("select").selectOption("draft");
+    await choose("儲存權限");
+    await choose("確認");
+    await manager.locator(".agent-item").click();
+    await choose("換發金鑰");
+    await choose("確認");
+    await choose("完成");
+    await manager.locator(".agent-item").click();
+    await choose("撤銷");
+    await choose("確認");
+    await manager.getByText("新增 Agent").waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.agents),[]);
     await page.getByText("複製檢查指令").click();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()),"liney-jc doctor --json");
     assert.deepEqual(errors, []);
@@ -492,6 +531,7 @@ try {
       await code.fill("000321");
       await arm.click();
       await signal("closed",{reason:"OUTCOME_UNKNOWN"});
+      await panel.locator("img").waitFor({state:"detached"});
       assert.equal(await panel.locator("img").count(),0);
       await stop.click();
       await panel.waitFor({state:"hidden"});

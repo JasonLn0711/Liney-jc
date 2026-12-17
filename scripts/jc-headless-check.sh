@@ -49,6 +49,29 @@ if [ "$1" = locked ]; then
   if node "$cli" chats list 2>/dev/null; then exit 1; fi
 else
   node "$cli" chats list --unread | grep -q '"unread":2'
+  if [ "${JC_CODEX_CHECK:-}" = 1 ]; then
+    XDG_DATA_HOME="$LINEY_JC_TEST_ROOT" /usr/bin/python3 - "$(dirname "$cli")/liney-codex" <<'PYTEST'
+import json, os, pexpect, subprocess, sys
+cli = sys.argv[1]
+key = os.environ.pop("LINEY_TOKEN")
+with pexpect.spawn(cli, ["pair"], encoding="utf-8", timeout=25) as prompt:
+    prompt.expect_exact("Paste the Codex LINEY_TOKEN (hidden): ")
+    assert not prompt.getecho()
+    prompt.sendline(key)
+    prompt.expect(pexpect.EOF)
+    assert key not in prompt.before and "Keyring verified" in prompt.before
+def run(*args):
+    value = subprocess.check_output([cli, *args], text=True)
+    assert key not in value
+    return json.loads(value)
+assert run("status")["authorizedRooms"] == 1
+assert run("messages","history","--chat","room")[0]["id"] == "123"
+assert run("messages","history","--chat","room","--before","123") == []
+subprocess.run([cli, "forget"], check=True)
+assert subprocess.run([cli,"status"], capture_output=True).returncode != 0
+print("Codex keyring, history and forget passed")
+PYTEST
+  fi
   echo "reply" | node "$cli" drafts create --chat room --reply-to 123 --stdin | grep -q '"revision":1'
   if [ -n "${JC_PEER_CLI:-}" ]; then
     node "$JC_PEER_CLI" messages list --chat room | grep -q '"id":"123"'
@@ -72,7 +95,11 @@ LINEY_TOKEN=$(node_modules/.bin/bun -e '
   const db=new LineyDatabase(process.env.LINEY_DIR+"/liney.sqlite");
   db.upsertChat("default",{id:"room",name:"Test",kind:"dm",unread:2,lastMessageTime:10});
   db.upsertMessage("default",{id:"123",chatId:"room",kind:"dm",text:"sample",createdTime:10,isMine:false});
-  console.log(db.review("default","room","access.set",{scope:"draft"}).token);
+  if(process.env.JC_CODEX_CHECK==="1"){
+    const {profile}=db.clients("default","clients.list");
+    console.log(db.clients("default","clients.create",{profile,name:"Codex",scope:"draft",
+      dm:true,group:false,include:[],exclude:[]}).token);
+  }else console.log(db.review("default","room","access.set",{scope:"draft"}).token);
   db.close();')
 export LINEY_TOKEN
 # Omit desktop portal services on this display-less test bus.
