@@ -271,3 +271,35 @@
 .room-preview .grant-confirm { overflow-wrap: anywhere; margin-block: .75rem; }
 .room-preview details button { min-height: 32px; min-width: 32px; margin: 3px; }
 .room-preview details button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+.draft-review .review-item {
+  margin-top: 12px;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+.draft-review .review-item + .review-item { border-top: 1px solid var(--border); }
+.draft-review textarea { box-sizing: border-box; resize: vertical; font: inherit; }
+.draft-review .review-notice {
+  background: var(--panel-2);
+  border-inline-start: 3px solid var(--link);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 8px 0;
+}
+.draft-review .review-notice strong { display: block; }
+.draft-review .review-actions, .draft-review .review-send {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  margin-block-start: 8px;
+}
+.draft-review .review-send { border-top: 1px solid var(--border); padding-top: 10px; }
+.draft-review .review-send bdi { margin-inline-end: auto; min-width: 0; }
+.draft-review p { white-space: pre-wrap; }
+@media (max-width: 420px) {
+  .room-preview footer { flex-wrap: wrap; padding: 8px; }
+  .room-preview footer small { flex-basis: 100%; }
+  .room-preview .peek-scroll { padding: 6px 10px; }
+}

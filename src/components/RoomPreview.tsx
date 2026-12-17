@@ -1,14 +1,14 @@
+import {DraftReview, type ReviewDraft} from "./DraftReview";
 import { HistoryButton, HistoryInline } from "./LocalHistory";
 import { ChatPreviewEmoji, StickerImage } from "./LineArtwork";
 import { PreviewMedia } from "./PreviewMedia";
 import type { InlineEmoji } from "../lib/inline-emoji";
 import { translateChatEvent, translateDisplayText, useAppTranslation } from "../lib/i18n";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { CheckCheck, Copy, Eye, RefreshCw, X } from "lucide-react";
 import { lineyEngine } from "../lib/engine";
 import "./RoomPreview.css";
 
-type Draft = { id: string; revision: number; text: string; replyTo: string | null };
 type PreviewMessage = {
   id: string;
   text: string;
@@ -24,7 +24,7 @@ type PreviewMessage = {
 };
 type Snapshot = {
   messages: PreviewMessage[];
-  drafts: Draft[];
+  drafts: ReviewDraft[];
   scope: string;
   unread: number;
   latest: number;
@@ -57,7 +57,14 @@ export function RoomPreview({
   const [room, setRoom] = useState<Snapshot>();
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<Draft>();
+  const dirty = useRef(false);
+  const onDirty = useCallback((value:boolean) => {dirty.current=value},[]);
+  const forceClose = useEffectEvent(onClose);
+  const running = useRef(false);
+  const [locked,setLocked] = useState(false);
+  const [failed,setFailed] = useState(false);
+  const mayLeave = () => !running.current && (!dirty.current || window.confirm(t("ละทิ้งการแก้ไขที่ยังไม่ได้บันทึกหรือไม่")));
+  const closePreview = () => {if(mayLeave())onClose()};
   const [pending, setPending] = useState("");
   const epoch = useRef(0);
   const [token, setToken] = useState("");
@@ -73,6 +80,14 @@ export function RoomPreview({
         epoch.current++;
         setToken("");
         setPending("");
+        setRoom(undefined);
+        setStatus("");
+        setLocked(true);
+        if(e.type!=="event.history.lock" || e.accountChanged) forceClose();
+      }
+      if (e.type==="event.history.unlock") {
+        setLocked(false);
+        refresh();
       }
       if ((e.type === "event.message.unsent" || e.type === "event.message.removed") && e.chatId === chatId) {
         setRoom(undefined);
@@ -86,18 +101,22 @@ export function RoomPreview({
     };
   }, [chatId]);
   useEffect(() => {
+    if (locked) return;
+    const start=epoch.current;
     let ignore = false;
     lineyEngine
       .request<Snapshot>("preview.get", { chatId })
       .then((data) => {
-        if (ignore) return;
+        if (ignore || start!==epoch.current) return;
+        setFailed(false);
         setRoom(data);
         setStatus((old) => (old === failure ? "" : old));
         if (!feed.current?.childElementCount)
           requestAnimationFrame(() => feed.current?.lastElementChild?.scrollIntoView({ block: "end" }));
       })
       .catch(() => {
-        if (!ignore) {
+        if (!ignore && start===epoch.current) {
+          setFailed(true);
           setRoom(undefined);
           setStatus(failure);
         }
@@ -105,9 +124,10 @@ export function RoomPreview({
     return () => {
       ignore = true;
     };
-  }, [chatId, reload, failure]);
+  }, [chatId, reload, failure, locked]);
   async function run(action: () => Promise<void>) {
-    if (busy) return;
+    if (running.current || locked) return;
+    running.current=true;
     setBusy(true);
     setStatus("");
     try {
@@ -115,6 +135,7 @@ export function RoomPreview({
     } catch {
       setStatus(failure);
     } finally {
+      running.current=false;
       setBusy(false);
     }
   }
@@ -152,34 +173,34 @@ export function RoomPreview({
       aria-labelledby="peek-title"
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) onClose();
+        if (!busy) closePreview();
       }}
       onKeyDown={(e) => e.stopPropagation()}
     >
       <header>
         <Eye size={20} />
         <div>
-          <strong id="peek-title">{name}</strong>
+          <strong id="peek-title">{locked?t("ปิดตัวอย่าง"):name}</strong>
           <small>{t("ดูตัวอย่าง · ไม่ส่งสถานะอ่าน")}</small>
         </div>
-        <HistoryButton
+        {!locked && <HistoryButton
           room={{
             chatId,
             ids: room?.messages.map((m) => m.id) ?? [],
             jump: (index) => feed.current?.children[index]?.scrollIntoView({ block: "center" }),
           }}
-        />
+        />}
         <button aria-pressed={large} onClick={() => setLarge(!large)} aria-label={t("ขยายข้อความ")}>
           Aa
         </button>
         <button aria-label={button} title={button} onClick={refresh}>
           <RefreshCw size={16} />
         </button>
-        <button aria-label={close} disabled={busy} onClick={onClose}>
+        <button aria-label={close} disabled={busy} onClick={closePreview}>
           <X size={18} />
         </button>
       </header>
-      <div className="peek-scroll">
+      <div className="peek-scroll" hidden={locked}>
         <div ref={feed} className={large ? "peek-feed large" : "peek-feed"}>
           {room?.messages.map((m, i) => {
             const text = display(m);
@@ -254,93 +275,13 @@ export function RoomPreview({
         </div>
         {!room?.messages.length && <p>{room ? t("ไม่มีข้อความในแคช") : status || "…"}</p>}
         {room && !current && !!room.unread && <p>{t("ยังไม่มีข้อความล่าสุด")}</p>}
-        {!!room?.drafts.length && (
-          <section>
-            <strong>{t("แบบร่าง · ยังไม่ส่ง")}</strong>
-            {room.drafts.map((d) => (
-              <div key={d.id}>
-                {d.replyTo && (
-                  <blockquote>{display(room.messages.find((m) => m.id === d.replyTo)) || failure}</blockquote>
-                )}
-                {draft?.id === d.id ? (
-                  <>
-                    {draft.revision !== d.revision && <small role="alert">{failure}</small>}
-                    <textarea
-                      aria-label={t("แก้ไข")}
-                      value={draft.text}
-                      maxLength={5000}
-                      disabled={busy}
-                      onChange={(e) => setDraft({ ...draft, text: e.target.value })}
-                    />
-                    <button onClick={() => setDraft(undefined)} disabled={busy}>
-                      {t("ยกเลิก")}
-                    </button>
-                    <button
-                      disabled={busy || !draft.text.trim() || draft.revision !== d.revision}
-                      onClick={() =>
-                        run(async () => {
-                          await lineyEngine.request("drafts.update", { chatId, ...draft });
-                          setDraft(undefined);
-                          refresh();
-                        })
-                      }
-                    >
-                      {t("บันทึก")}
-                    </button>
-                    <button
-                      className="peek-action"
-                      disabled={
-                        busy ||
-                        (!!draft.replyTo && !room.messages.some((m) => m.id === draft.replyTo && !m.unsent)) ||
-                        !draft.text.trim() ||
-                        draft.revision !== d.revision
-                      }
-                      onClick={() =>
-                        run(async () => {
-                          await lineyEngine.request(
-                            "message.send",
-                            {
-                              chatId,
-                              kind: room.kind,
-                              text: draft.text,
-                              localId: draft.id,
-                              draftRevision: draft.revision,
-                              relatedMessageId: draft.replyTo,
-                            },
-                            60000,
-                          );
-                          setDraft(undefined);
-                          setStatus(t("ส่งแล้ว"));
-                          refresh();
-                        })
-                      }
-                    >
-                      {t("ยืนยันส่ง")}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <p dir="auto">{d.text}</p>
-                    <button disabled={busy} onClick={() => setDraft(d)}>
-                      {t("ตรวจและแก้ไข")}
-                    </button>
-                    <button
-                      disabled={busy}
-                      onClick={() =>
-                        run(async () => {
-                          await lineyEngine.request("drafts.discard", { chatId, id: d.id, revision: d.revision });
-                          refresh();
-                        })
-                      }
-                    >
-                      {t("ลบ")}
-                    </button>
-                  </>
-                )}
-              </div>
-            ))}
-          </section>
-        )}
+        <DraftReview chatId={chatId} name={name} kind={room?.kind ?? ""} drafts={room?.drafts ?? []}
+          refresh={refresh} report={setStatus} busy={busy} run={run} onDirty={onDirty} locked={locked}
+          available={!!room && !failed}
+          original={id=>{
+            const message=room?.messages.find(m=>m.id===id && !m.unsent);
+            return message ? display(message) : undefined;
+          }} />
         {room && (
           <details>
             <summary>
@@ -349,6 +290,7 @@ export function RoomPreview({
             </summary>
             <p>{t("สิทธิ์เฉพาะห้องนี้ คีย์ใหม่จะแทนคีย์เดิม ใช้กับเครื่องมือที่เชื่อถือเท่านั้น")}</p>
             <p>{t("เครื่องมืออาจส่งข้อความให้ AI ภายนอก การปิดหน้าต่างไม่ยกเลิกสิทธิ์")}</p>
+            <p>{t("การยกเลิกสิทธิ์มีผลกับทุกเครื่องมือที่ใช้คีย์นี้ และเรียกคืนข้อมูลที่ส่งไปแล้วไม่ได้")}</p>
             {!pending ? <>
               <button disabled={busy} onClick={() => setPending("read")}>{t("อ่านเท่านั้น")}</button>
               <button disabled={busy} onClick={() => setPending("draft")}>{t("อ่านและร่าง")}</button>
@@ -374,15 +316,15 @@ export function RoomPreview({
         <small role="status">
           {status || (room?.unread ? t("ยังไม่อ่าน {{count}}", { count: room.unread }) : "")}
         </small>
-        <button disabled={busy} onClick={onClose}>
+        <button disabled={busy} onClick={closePreview}>
           {t("ปิด")}
         </button>
         {!!room?.unread && (
           <button
             className="peek-action"
-            disabled={busy || !current}
+            disabled={busy || !current || locked}
             onClick={() =>
-              run(async () => {
+              mayLeave() && run(async () => {
                 const receipt = await lineyEngine.request<{ newer?: boolean }>("chat.mark_read", {
                   chatId,
                   kind: room.kind,
