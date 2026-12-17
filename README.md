@@ -4,38 +4,23 @@
 
 An unofficial LINE desktop client for Ubuntu. Preview messages before marking them read, find saved originals after a recall, and review replies drafted by a local agent.
 
-**Local preview** [v1.12.0](#temporary-access)　·　[v1.11.0 drafts](#draft-review)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
+**Local preview** [v1.13.0](#agent-keys)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
 
-<a id="temporary-access"></a>
+<a id="agent-keys"></a>
 
-## v1.12.0 · Temporary access
+## v1.13.0 · One key per agent
 
-Select the **gray eye** beside a chat. [Pair a local tool](docs/JC-AUTOMATION.md#jc-112) to receive notifications for up to 15 minutes or to collect one image. Approve each task separately. These screenshots use sample data.
+Give Codex one key for the chats you choose. Change the selection later without pairing again.
 
-<picture>
-  <source media="(max-width: 540px)" srcset="docs/images/jc-watch-controls-compact.png">
-  <img src="docs/images/jc-watch-controls.png" width="560" alt="Avery’s chat has 12 minutes and 15 seconds left, three notices written and a Stop notifications button.">
-</picture>
+<img src="docs/images/jc-agent-key.png" width="880" alt="A desktop assistant holds one key connected to a direct chat and a group. A third chat stays locked.">
 
-*Each notice contains only a sequence number and an event type. Choose **Stop notifications** or close the [chat preview](docs/images/jc-session-watch.png) to end the watch.*
+*The same key opens two selected conversations. The locked chat stays out of search results and history.*
 
-<picture>
-  <source media="(max-width: 540px)" srcset="docs/images/jc-image-review-compact.png">
-  <img src="docs/images/jc-image-review.png" width="560" alt="A single landscape PNG appears above Start pairing, with a reminder to check for names, IDs and QR codes.">
-</picture>
+1. Open **Settings → Local tools → Add agent**. Name the tool and keep read-only access or allow drafts.
+2. Choose individual chats. To include future direct chats or groups, select the category and uncheck any exceptions. Review the list and confirm.
+3. [Pair Codex](docs/JC-1.13.md#pair-codex) using the private terminal prompt. The tool can search across approved chats and [page through cached history](docs/JC-1.13.md#history) in batches of up to 100 messages.
 
-*Verifying the source reloads the image from LINE. Review the PNG before selecting **Start pairing**. The tool can keep a copy.*
-
-<a id="draft-review"></a>
-
-## v1.11.0 · Draft review
-
-<picture>
-  <source media="(max-width: 540px)" srcset="docs/images/jc-draft-review-en-compact.png">
-  <img src="docs/images/jc-draft-review-en.png" width="560" alt="Your unsent reply and the tool’s newer draft appear together, with Use new version and Keep my text buttons.">
-</picture>
-
-*If the tool updates a draft while you edit, [compare both versions](docs/JC-AUTOMATION.md#jc-111). Choose one, then **Save and take over** to end the tool’s access to that draft. Confirm separately to send it.*
+You decide when to send a reply. Open **Local tools** to edit access, replace a lost key or revoke it. Anyone with a copy can use the key until you revoke or replace it, sign out or clear history.
 
 ## Preview a conversation
 
@@ -46,8 +31,8 @@ Select the **gray eye** beside a chat. You can copy text, enlarge a photo or pla
 *Sample conversation in v1.7.0. The unread count stays visible while you browse.*
 
 - **Local history** · Turn on message retention in Privacy settings. Select **View original** beside a recall notice to see a copy saved on this device.
-- **Drafts** · Grant access per chat. Open the gray eye to [review a tool’s draft](#draft-review).
-- **Local tools** · [Check the CLI](docs/JC-AUTOMATION.md#jc-110) without a chat key. The SDK, CLI and MCP share [eight operations](docs/JC-LOCAL-API.md) for reading cached messages and managing drafts. Only the desktop can approve a send or mark a chat read.
+- **Drafts** · Select the gray eye to [review a tool’s draft](docs/JC-AUTOMATION.md#jc-111).
+- **Local tools** · [Check the CLI](docs/JC-AUTOMATION.md#jc-110) without a chat key. The SDK, CLI and MCP share [nine operations](docs/JC-LOCAL-API.md) for reading cached messages and managing drafts. Only the desktop can approve a send or mark a chat read.
 
 ## Copy messages
 
@@ -76,7 +61,8 @@ Find your version in **Settings → About**.
 
 | Version | Feature | What changed for you |
 | --- | --- | --- |
-| **v1.12.0** | [Temporary access](docs/JC-AUTOMATION.md#jc-112) | Pair a tool for one chat using a six-digit code and desktop confirmation. [Setup and rollback on ARM64](docs/JC-AUTOMATION.md#jc-112-profile) |
+| **v1.13.0** | [Agent keys](#agent-keys) | Manage access across chats, exclude private conversations and browse older cached messages. |
+| v1.12.0 | [Temporary access](docs/JC-AUTOMATION.md#jc-112) | Pair a tool for one chat using a six-digit code and desktop confirmation. [Setup and rollback on ARM64](docs/JC-AUTOMATION.md#jc-112-profile) |
 | v1.11.0 | [Draft handoff](docs/JC-AUTOMATION.md#jc-111) | Compare concurrent edits in the existing preview. Take over a draft or check an interrupted save. [Local API v1](docs/JC-LOCAL-API.md) |
 | v1.10.0 | [Local tools](docs/JC-AUTOMATION.md#jc-110) | Check the CLI without a room key and review access before granting it. Tested locally on Ubuntu ARM64. |
 | v1.9.0 | [Copy messages](#copy-messages) | Copy one message or hold and drag across several to include names and timestamps. |
@@ -115,6 +101,6 @@ Preview updates reuse the same profile. [Switching back to an earlier build](doc
 
 ## Credits and license
 
-JasonLn0711 maintains Liney JC, based on [Liney by Cytech Team Development](https://github.com/Cytech-Team/Liney/tree/fda5aa5789446675528ec0c8093ccf5b1c4f0122). JC adds separate profiles, encrypted storage, unread previews and room-specific agent access.
+JasonLn0711 maintains Liney JC, based on [Liney by Cytech Team Development](https://github.com/Cytech-Team/Liney/tree/fda5aa5789446675528ec0c8093ccf5b1c4f0122). JC adds separate profiles, encrypted storage, unread previews and agent and single-chat keys.
 
 [The Liney License 1.1](LICENSE) applies to Liney and its covered modifications. See [contributor terms](CONTRIBUTING.md), the [corporate contributor agreement](CORPORATE-CONTRIBUTOR-AGREEMENT.md) and [third-party components](docs/JC-PHASE-3-supply-chain.md).
