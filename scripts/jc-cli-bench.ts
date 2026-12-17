@@ -1,7 +1,7 @@
 // Synthetic cache only. Pass the two installed Preview directories.
 import {LineyDatabase} from "../engine/database";
 import {serveAutomation} from "../electron/automation.mjs";
-import {mkdtempSync,rmSync} from "node:fs";
+import {existsSync,mkdtempSync,rmSync} from "node:fs";
 import {join,resolve} from "node:path";
 import {tmpdir} from "node:os";
 import {execFile} from "node:child_process";
@@ -30,16 +30,24 @@ try {
     const {Liney}=await import(join(base,"sdk.mjs"));
     const sdk=Liney.connect({dir,token});
     const version=JSON.parse(await Bun.file(join(base,"package.json")).text()).jc || folder.split("/").pop();
-    return {version, sdk:()=>sdk.messages.list({chatId:"fixture0",limit:30}),
+    const launcher=join(base,"liney");
+    return {version,launcher:existsSync(launcher)?async()=>JSON.parse((await run(launcher,
+      ["messages","list","--chat","fixture0","--limit","30"],
+      {env:{PATH:process.env.PATH,LINEY_DIR:dir,LINEY_TOKEN:token}})).stdout):undefined, sdk:()=>sdk.messages.list({chatId:"fixture0",limit:30}),
       cli:async()=>JSON.parse((await run("node",[join(base,"liney.mjs"),"messages","list","--chat","fixture0","--limit","30"],
         {env:{PATH:process.env.PATH,LINEY_DIR:dir,LINEY_TOKEN:token}})).stdout)};
   }));
-  for(const key of ["sdk","cli"] as const){
+  for (const client of clients){
+    const parallel=await Promise.all(Array.from({length:8},()=>client.sdk()));
+    assert(parallel.every(rows=>rows.length===30));
+  }
+  for(const key of ["sdk","cli","launcher"] as const){
+    if(!clients.every(client=>client[key]))continue;
     const times:number[][]=[[],[]];
     for(let i=-5;i<100;i++){
       for(const n of i%2 ? [1,0]:[0,1]){
         const start=performance.now();
-        const result=await clients[n][key]();
+        const result=await clients[n][key]!();
         assert.equal(result.length,30);
         if(i>=0) times[n].push(performance.now()-start);
       }

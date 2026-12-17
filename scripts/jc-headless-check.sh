@@ -50,6 +50,13 @@ if [ "$1" = locked ]; then
 else
   node "$cli" chats list --unread | grep -q '"unread":2'
   echo "reply" | node "$cli" drafts create --chat room --reply-to 123 --stdin | grep -q '"revision":1'
+  if [ -n "${JC_PEER_CLI:-}" ]; then
+    node "$JC_PEER_CLI" messages list --chat room | grep -q '"id":"123"'
+    node "$JC_PEER_CLI" drafts list --chat room | grep -q '"revision":1'
+    echo "second" | node "$JC_PEER_CLI" drafts create --chat room --stdin | grep -q '"revision":1'
+    node "$cli" drafts list --chat room | grep -q '"text":"second"'
+    echo "Cross-version read and write passed"
+  fi
   stop
   start wallet
   node "$cli" drafts list --chat room | grep -q '"text":"reply"'

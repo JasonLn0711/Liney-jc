@@ -42,3 +42,47 @@ test("lost acknowledgement never retries a draft write", async () => {
     expect(writes).toBe(1);
   } finally { server.close(); rmSync(dir,{recursive:true,force:true}); }
 });
+
+test("SIGINT after dispatch only warns for writes and exits 130 without leaking input",async()=>{
+  const {spawn}=await import("node:child_process");
+  for (const write of [false,true]){
+    const dir=mkdtempSync(join(tmpdir(),"jc-interrupt-"));
+    const socket=join(dir,"agent.sock");
+    const server=createServer();
+    try{
+      await new Promise<void>(resolve=>server.listen(socket,resolve));
+      chmodSync(socket,0o600);
+      const args=write?["drafts","create","--chat","A","--stdin"]:["drafts","list","--chat","A"];
+      const proc=spawn("node",["automation/liney.mjs",...args,"--error-json"],{
+        env:{PATH:process.env.PATH,LINEY_DIR:dir,LINEY_TOKEN:"1".repeat(64)},timeout:4000
+      });
+      let out="",err="";
+      proc.stdout.on("data",chunk=>out+=chunk);
+      proc.stderr.on("data",chunk=>err+=chunk);
+      const closed=new Promise<number|null>(resolve=>proc.once("close",resolve));
+      server.on("connection",conn=>conn.once("data",()=>proc.kill("SIGINT")));
+      proc.stdin.end("synthetic-private-input");
+      expect(await closed).toBe(130);
+      expect(out).toBe("");
+      expect(err).not.toContain("synthetic-private-input");
+      if(write)expect(JSON.parse(err).code).toBe("OUTCOME_UNKNOWN");
+      else expect(err).toBe("");
+    }finally{server.close();rmSync(dir,{recursive:true,force:true})}
+  }
+});
+
+test("malformed or wrong-version write acknowledgements remain unknown",async()=>{
+  for(const ack of ['{"version":2,"ok":true,"result":{}}','{"version":1,"ok":true,"result":[]}', '{"version":1,']){
+    const dir=mkdtempSync(join(tmpdir(),"jc-wire-"));
+    const socket=join(dir,"agent.sock");
+    let count=0;
+    const server=createServer(c=>c.once("data",()=>{count++;c.end(ack)}));
+    try{
+      await new Promise<void>(resolve=>server.listen(socket,resolve));
+      chmodSync(socket,0o600);
+      const api=Liney.connect({dir,token:"1".repeat(64)});
+      await expect(api.drafts.create({chatId:"A",text:"synthetic"})).rejects.toMatchObject({code:"OUTCOME_UNKNOWN"});
+      expect(count).toBe(1);
+    }finally{server.close();rmSync(dir,{recursive:true,force:true})}
+  }
+});

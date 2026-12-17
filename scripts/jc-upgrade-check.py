@@ -1,4 +1,4 @@
-"""Exercise the v1.4.0 -> current Preview -> rollback path on a private desktop."""
+"""Exercise an older Preview -> current -> rollback -> current on a private desktop."""
 from pathlib import Path
 import hashlib
 import shutil
@@ -39,6 +39,27 @@ probe = r"""
             if(!privacy.status().enabled)throw Error("Lost privacy setting");
             console.log("PROFILE_FIELDS",Object.keys(saved).length);
           }
+          if(process.env.JC_CHECK_DRAFTS==="1"){
+            const chatId="room";
+            const agent=(token,method,params={chatId})=>requestEngine("jc.internal.agent",{version:1,method,params,tokens:[token]});
+            const fixture=path.join(stateDir,"synthetic-grants.json");
+            if(action==="seed"){
+              const {token:revoked}=await requestEngine("access.set",{chatId,scope:"draft"});
+              const {token}=await requestEngine("access.set",{chatId,scope:"draft"});
+              const draft=await agent(token,"drafts.create",{chatId,text:"fixture draft",replyTo:"123"});
+              await agent(token,"drafts.update",{chatId,id:draft.id,text:"revised fixture",revision:1});
+              await writeFile(fixture,JSON.stringify({revoked,token,id:draft.id}),{mode:0o600});
+            }
+            const {revoked,token,id}=JSON.parse(readFileSync(fixture));
+            const snapshot=await js('window.lineyDesktop.request("preview.get",{chatId:"room"})');
+            const draft=snapshot.drafts.find(d=>d.id===id);
+            if(!draft || draft.revision!==2 || draft.text!=="revised fixture" || draft.replyTo!=="123" ||
+               snapshot.scope!=="draft" || snapshot.unread!==2)throw Error("Draft or profile changed");
+            if((await agent(token,"drafts.show",{chatId,id})).revision!==2)throw Error("Grant lost");
+            if(await agent(revoked,"drafts.list").then(()=>true,()=>false))throw Error("Revocation lost");
+            if((action==="new"||action==="return") && draft.source!=="tool")throw Error("Source missing");
+            console.log("GRANT_DRAFT_OK",action);
+          }
           if(action==="new"){
             const rpc=(method,params={})=>js("window.lineyDesktop.request("+JSON.stringify("localhistory."+method)+","+JSON.stringify(params)+")");
             if((await rpc("settings")).enabled)throw Error("Unexpected retention");
@@ -64,6 +85,8 @@ with tempfile.TemporaryDirectory() as name:
                XDG_DATA_HOME=str(home/"data"), XDG_CONFIG_HOME=str(home/"config"),
                XDG_CACHE_HOME=str(home/"cache"), LINEY_DISABLE_AUTO_RESTORE="1",
                LINEY_ELECTRON_SMOKE="1", LINEY_JC_TEST_ROOT=str(home/"profiles"))
+    if os.environ.get("JC_CHECK_DRAFTS") == "1":
+        env["JC_CHECK_DRAFTS"] = "1"
     def run(*args, **kwargs):
         subprocess.run(args, cwd=root, env=env, check=True, **kwargs)
     profile = home/"profiles/liney-jc-preview"
@@ -110,6 +133,7 @@ with tempfile.TemporaryDirectory() as name:
         JC_STEP=$1 timeout 25s "$2" >"$HOME/case.log" 2>&1 || { tail -15 "$HOME/case.log";exit 1; }
         grep "UPGRADE_OK $1" "$HOME/case.log"
         grep PROFILE_FIELDS "$HOME/case.log" || true
+        if [ "${JC_CHECK_DRAFTS:-}" = 1 ]; then grep GRANT_DRAFT_OK "$HOME/case.log"; fi
       }
       check seed "$1"
       check new "$2"

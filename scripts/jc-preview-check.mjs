@@ -99,7 +99,7 @@ try {
       },
       onEvent: () => () => {},
       window: async () => true,
-      invoke: async key => key === "updater_state" ? {arch:"arm64",jcVersion:"1.10.0",tools:"listening"} : {},
+      invoke: async key => key === "updater_state" ? {arch:"arm64",jcVersion:"1.11.0",tools:"listening"} : {},
       request: async (method, p) => {
         window.calls.push({ method, p });
         switch (method) {
@@ -136,13 +136,23 @@ try {
           case "access.set":
             window.grant = p.scope;
             return p.scope === "off" ? {} : {token:"synthetic"};
+          case "drafts.update":
+            if (window.loseSave) {
+              window.latestDraft={...window.latestDraft,text:p.text,revision:p.revision+1,source:"desktop"};
+              throw Error("synthetic lost ack");
+            }
+            return {};
+          case "drafts.outcome": return {state:window.outcome||"draft"};
+          case "message.send":
+            if(window.loseSend) {window.noDraft=true;throw Error("synthetic timeout")}
+            return {};
           case "preview.get":
             return {
               ...chat,
               latest: chat.lastMessageTime + (window.stale ? 1 : 0),
               messages,
               scope: window.grant || "off",
-              drafts: [{ id: "draft", text: "我會在週四前確認。", revision: 1, replyTo: "113" }],
+              drafts: window.noDraft?[]:[window.latestDraft??{ id: "draft", text: "我會在週四前確認。", revision: 1, replyTo: "113", source:"tool" }],
             };
           default:
             return [];
@@ -182,6 +192,89 @@ try {
     await page.goto(server.resolvedUrls.local[0]);
     await peek.click();
   }
+  const button = label=>modal.getByRole("button",{name:label,exact:true});
+  const edit = modal.locator("textarea");
+  const update = revision=>page.evaluate(revision=>{
+    window.grant="draft";
+    window.latestDraft={id:"draft",replyTo:window.latestDraft?.replyTo===null?null:"113",revision,
+      text:revision===4?"我週三就能整理好，會先傳摘要給大家。":"新版 "+revision,source:"tool"};
+    window.inject({type:"event.drafts.updated",chatId:"u-test"});
+  },revision);
+  const resetRoom=async()=>{
+    await page.goto(server.resolvedUrls.local[0]);
+    await peek.click();
+    await modal.getByText("審閱與編輯").waitFor();
+  };
+  await button("審閱與編輯").click();
+  await update(2);
+  await page.waitForFunction(()=>document.querySelector("textarea")?.value==="新版 2");
+  await edit.fill("我會先核對數據，週四下午再回覆你。");
+  await update(3);
+  await modal.getByText("新版 3").waitFor();
+  assert(await button("儲存並接手").isDisabled());
+  assert(await button("確認送出").isDisabled());
+  await update(4);
+  await modal.getByText("我週三就能整理好，會先傳摘要給大家。").waitFor();
+  assert.equal(await edit.inputValue(),"我會先核對數據，週四下午再回覆你。");
+  for(const width of [320,620,1120]){
+    await page.setViewportSize({width,height:780});
+    assert(await modal.locator(".peek-scroll").evaluate(el=>el.scrollWidth<=el.clientWidth));
+  }
+  await modal.locator(".review-item").evaluate(el=>el.scrollIntoView({block:"center"}));
+  if(process.env.PREVIEW_CAPTURE)await page.screenshot({path:process.env.PREVIEW_CAPTURE+".review.png"});
+  await page.evaluate(()=>document.documentElement.style.zoom="2");
+  await page.waitForFunction(()=>document.querySelector(".draft-review")?.offsetWidth>0);
+  assert(await modal.locator(".peek-scroll").evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await edit.focus();
+  await page.keyboard.press("Tab");
+  assert(await button("採用新版").evaluate(el=>el===document.activeElement));
+  await page.keyboard.press("Tab");
+  assert(await button("保留我的文字").evaluate(el=>el===document.activeElement));
+  await page.keyboard.press("Enter");
+  await page.evaluate(()=>document.documentElement.style.zoom="");
+
+  await modal.getByText("已選擇文字，尚未儲存").waitFor();
+  assert.equal(await edit.inputValue(),"我會先核對數據，週四下午再回覆你。");
+  await page.evaluate(()=>{window.loseSave=true});
+  await button("儲存並接手").click();
+  await modal.getByText("尚未確認是否儲存").waitFor();
+  assert(await button("確認送出").isDisabled());
+  await button("重新檢查").click();
+  await modal.getByText("已儲存，尚未送出").waitFor();
+  await modal.getByText("你已接手").waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c.method==="drafts.update").map(c=>c.p.revision)),[4]);
+  assert.equal(await page.evaluate(()=>window.calls.some(c=>c.method==="message.send"||c.method==="chat.mark_read")),false);
+  await resetRoom();
+  await button("審閱與編輯").click();
+  await edit.fill("暫存內容");
+  await update(2);
+  await button("採用新版").click();
+  await page.waitForFunction(()=>document.querySelector("textarea")?.value==="新版 2");
+  await edit.fill("私人編輯");
+  await page.evaluate(()=>window.inject({type:"event.history.lock"}));
+  await edit.waitFor({state:"hidden"});
+  assert.equal(await modal.getByText("私人編輯").count(),0);
+  await page.evaluate(()=>window.inject({type:"event.history.unlock"}));
+  await edit.waitFor();
+  assert.equal(await edit.inputValue(),"私人編輯");
+  await page.evaluate(()=>{window.noDraft=true;window.inject({type:"event.drafts.updated",chatId:"u-test"})});
+  await modal.getByText("這份草稿已不存在").waitFor();
+  assert(await button("確認送出").isDisabled());
+  assert.equal(await edit.inputValue(),"私人編輯");
+  page.once("dialog",d=>d.dismiss());
+  await page.keyboard.press("Escape");
+  assert(await edit.isVisible());
+  await resetRoom();
+  await button("審閱與編輯").click();
+  await page.evaluate(()=>{window.loseSend=true;window.outcome="queued"});
+  await button("確認送出").dblclick();
+  await modal.getByText("目前無法確認是否送出").waitFor();
+  await button("重新檢查").click();
+  await modal.getByText("已排入傳送佇列").waitFor();
+  assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.method==="message.send").length),1);
+  assert.equal(await modal.locator(".draft-review").count(),0);
+  await resetRoom();
+  console.log("Draft conflict, handoff, lock, removal and lost response checks passed");
   const original = modal.getByRole("button", { name: "查看原文" });
   await original.waitFor();
   assert.equal(await page.evaluate(() => window.calls.some((c) => c.method === "localhistory.get")), false);
@@ -207,6 +300,8 @@ try {
   await original.click();
   await modal.getByText("收回前的內容").waitFor();
   await page.evaluate(() => window.inject({ type: "event.history.lock" }));
+  await original.waitFor({state:"hidden"});
+  await page.evaluate(() => window.inject({type:"event.history.unlock"}));
   await original.waitFor();
   assert.equal(await modal.getByText("週五下午三點，圖書館二樓。").count(), 0);
   await modal.locator("article").last().locator("button").click();
@@ -225,6 +320,7 @@ try {
   await modal.locator("textarea").fill("測試");
   await page.waitForTimeout(750);
   if (process.env.PREVIEW_CAPTURE) await page.screenshot({ path: process.env.PREVIEW_CAPTURE });
+  page.once("dialog",d=>d.accept());
   await page.keyboard.press("Escape");
   await modal.waitFor({ state: "hidden" });
   const effects = () => page.evaluate(() => window.calls.filter((c) => /mark_?read|message.send/i.test(c.method)));
@@ -346,7 +442,26 @@ try {
     await missing.locator("img").waitFor();
     await rows.nth(7).getByRole("button",{name:video}).click();
     await rows.nth(7).locator("video").waitFor();
-    await page.setViewportSize({width:390,height:720});
+    await page.evaluate(()=>{
+      window.latestDraft={id:"draft",replyTo:null,text:"Sample",revision:1,source:"tool"};
+      window.inject({type:"event.drafts.updated",chatId:"u-test"});
+    });
+    await modal.getByText("Sample",{exact:true}).waitFor();
+    await modal.locator(".draft-review button").first().click();
+    await edit.fill("第二版 · ภาษาไทย · 🗨️");
+    await edit.press("Enter");
+    await edit.dispatchEvent("keydown",{key:"Enter",code:"Enter",isComposing:true});
+    await update(2);
+    await modal.locator(".review-notice").waitFor();
+    assert.equal(await modal.locator(".review-notice button").count(),2);
+    if(lang!=="th")assert.doesNotMatch(await modal.locator(".review-notice").innerText(),/[ก-๛]/);
+    await page.setViewportSize({width:320,height:720});
+    await page.evaluate(()=>document.documentElement.dataset.theme="dark");
+    if(process.env.PREVIEW_CAPTURE&&lang==="zh-TW"){
+      await modal.locator(".review-item").evaluate(el=>el.scrollIntoView({block:"center"}));
+      await page.screenshot({path:process.env.PREVIEW_CAPTURE+".review-dark.png"});
+    }
+    page.once("dialog",d=>d.accept());
     assert(await modal.locator(".peek-scroll").evaluate(el=>el.scrollWidth<=el.clientWidth));
     await page.keyboard.press("Escape");
     await modal.waitFor({state:"hidden"});
