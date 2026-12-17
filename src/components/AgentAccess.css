@@ -1,0 +1,89 @@
+.agent-access {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 17px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 15px;
+  margin-bottom: 20px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.agent-access header,
+.agent-access label,
+.agent-actions,
+.agent-access button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.agent-access header button,
+.agent-access small {
+  margin-left: auto;
+}
+.agent-access p,
+.agent-access small,
+.agent-item span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  margin-block: 4px;
+}
+.agent-access button,
+.agent-access select,
+.agent-access input:not([type="checkbox"]) {
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  color: inherit;
+  font: inherit;
+  padding: 8px 11px;
+  border-radius: 9px;
+  min-width: 0;
+}
+.agent-access button {
+  cursor: pointer;
+  justify-content: center;
+  white-space: normal;
+}
+.agent-access button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.agent-access button:hover:not(:disabled),
+.agent-access :focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 1px;
+}
+.agent-access .agent-item {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.agent-access .strong {
+  background: #076849;
+  color: white;
+  margin-left: auto;
+}
+.agent-access .danger {
+  color: #cd5041;
+}
+.agent-actions {
+  flex-wrap: wrap;
+  margin-block: 6px;
+}
+.agent-rooms {
+  max-height: 210px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--border);
+  padding: 5px;
+}
+.agent-access label,
+.agent-rooms > div {
+  padding: 6px 2px;
+}
+.agent-access input[type="checkbox"] {
+  accent-color: var(--green);
+  flex: none;
+}

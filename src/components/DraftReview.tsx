@@ -3,7 +3,7 @@ import type {Draft as PublicDraft} from "../../automation/sdk.mjs";
 import {lineyEngine} from "../lib/engine";
 import {useAppTranslation} from "../lib/i18n";
 
-export type ReviewDraft = Omit<PublicDraft,"chatId"> & {source?: "tool"|"previous"|"desktop"|"unknown"};
+export type ReviewDraft = Omit<PublicDraft,"chatId"> & {agentName?:string;source?: "tool"|"previous"|"desktop"|"unknown"};
 type Edit = {base: ReviewDraft; text: string; check?: "save"|"send"|"discard"};
 type Props = {
   chatId: string;
@@ -135,7 +135,7 @@ export function DraftReview({chatId,name,kind,drafts,original,refresh,report,bus
         const editing=edit?.base.id===d.id;
         const disabled=busy||!available||conflict||!!missing||!!edit?.check||unavailable||!edit?.text.trim();
         return <div className="review-item" key={d.id}>
-          <small>{source(d)}</small>
+          <small>{source(d)}{d.agentName && <> · <bdi>{d.agentName}</bdi></>}</small>
           {d.replyTo && <blockquote>{target ?? t("ไม่สามารถตอบข้อความเดิมได้")}</blockquote>}
           {editing && edit ? <>
             <textarea ref={editor} aria-label={t("แก้ไข")} value={edit.text} maxLength={5000}

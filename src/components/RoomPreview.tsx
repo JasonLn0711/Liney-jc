@@ -29,6 +29,7 @@ type Snapshot = {
   messages: PreviewMessage[];
   drafts: ReviewDraft[];
   scope: string;
+  agents?:string[];
   unread: number;
   latest: number;
   kind: string;
@@ -285,6 +286,7 @@ export function RoomPreview({
         </div>
         {!room?.messages.length && <p>{room ? t("ไม่มีข้อความในแคช") : status || "…"}</p>}
         {room && !current && !!room.unread && <p>{t("ยังไม่มีข้อความล่าสุด")}</p>}
+        {!!room?.agents?.length && <small>{t("คีย์เอเจนต์")} · {room.agents.map(name=><bdi key={name}>{name} </bdi>)}</small>}
         <DraftReview chatId={chatId} name={name} kind={room?.kind ?? ""} drafts={room?.drafts ?? []}
           refresh={refresh} report={setStatus} busy={busy} run={run} onDirty={onDirty} locked={locked}
           available={!!room && !failed}

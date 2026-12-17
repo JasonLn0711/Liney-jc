@@ -1,3 +1,4 @@
+import {AgentAccess} from "./components/AgentAccess";
 import { useMessageCopy } from "./lib/use-message-copy";
 import { Avatar } from "./components/Avatar";
 import {HistoryButton,HistoryInline,HistoryLock} from "./components/LocalHistory";
@@ -8678,6 +8679,7 @@ function LocalToolsSettings() {
   useEffect(() => { void Promise.resolve().then(check); }, [check]);
   const command = "liney-jc doctor --json";
   return <div className="settings-scroll">
+    {build?.tools==="listening" && <AgentAccess/>}
     <SettingsGroup title={t("เครื่องมือในเครื่อง")}>
       <SettingRow title={build ? `Liney JC v${build.jcVersion} · ${build.arch}` : "Liney JC"}
         subtitle={build?.tools === "listening" ? t("บริการพร้อม ยังไม่ได้ตรวจสอบสิทธิ์") :
