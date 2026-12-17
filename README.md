@@ -4,7 +4,38 @@
 
 An unofficial LINE desktop client for Ubuntu. Preview messages before marking them read, find saved originals after a recall, and review replies drafted by a local agent.
 
-**Local preview** [v1.12.0](docs/JC-AUTOMATION.md#jc-112)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
+**Local preview** [v1.12.0](#temporary-access)　·　[v1.11.0 drafts](#draft-review)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
+
+<a id="temporary-access"></a>
+
+## v1.12.0 · Temporary access
+
+Select the **gray eye** beside a chat. [Pair a local tool](docs/JC-AUTOMATION.md#jc-112) to receive notifications for up to 15 minutes or to collect one image. Approve each task separately. These screenshots use sample data.
+
+<picture>
+  <source media="(max-width: 540px)" srcset="docs/images/jc-watch-controls-compact.png">
+  <img src="docs/images/jc-watch-controls.png" width="560" alt="Avery’s chat has 12 minutes and 15 seconds left, three notices written and a Stop notifications button.">
+</picture>
+
+*Each notice contains only a sequence number and an event type. Choose **Stop notifications** or close the [chat preview](docs/images/jc-session-watch.png) to end the watch.*
+
+<picture>
+  <source media="(max-width: 540px)" srcset="docs/images/jc-image-review-compact.png">
+  <img src="docs/images/jc-image-review.png" width="560" alt="A single landscape PNG appears above Start pairing, with a reminder to check for names, IDs and QR codes.">
+</picture>
+
+*Verifying the source reloads the image from LINE. Review the PNG before selecting **Start pairing**. The tool can keep a copy.*
+
+<a id="draft-review"></a>
+
+## v1.11.0 · Draft review
+
+<picture>
+  <source media="(max-width: 540px)" srcset="docs/images/jc-draft-review-en-compact.png">
+  <img src="docs/images/jc-draft-review-en.png" width="560" alt="Your unsent reply and the tool’s newer draft appear together, with Use new version and Keep my text buttons.">
+</picture>
+
+*If the tool updates a draft while you edit, [compare both versions](docs/JC-AUTOMATION.md#jc-111). Choose one, then **Save and take over** to end the tool’s access to that draft. Confirm separately to send it.*
 
 ## Preview a conversation
 
@@ -15,8 +46,7 @@ Select the **gray eye** beside a chat. You can copy text, enlarge a photo or pla
 *Sample conversation in v1.7.0. The unread count stays visible while you browse.*
 
 - **Local history** · Turn on message retention in Privacy settings. Select **View original** beside a recall notice to see a copy saved on this device.
-- **Drafts** · Grant read or draft access per chat. Use the gray eye to [review a draft](docs/JC-AUTOMATION.md#jc-111). Saving your edits takes the draft out of the tool’s control. Sending requires a separate confirmation.
-- **Temporary access** · From the gray eye, [pair one local tool](docs/JC-AUTOMATION.md#jc-112) to receive arrival notices for up to 15 minutes or to collect one image you review. Notices contain only a sequence number and an event type. Checking an image’s source reloads it from LINE. Use [Stop notifications](docs/images/jc-session-watch.png) or close the preview to end a watch. A tool can keep anything it already received.
+- **Drafts** · Grant access per chat. Open the gray eye to [review a tool’s draft](#draft-review).
 - **Local tools** · [Check the CLI](docs/JC-AUTOMATION.md#jc-110) without a chat key. The SDK, CLI and MCP share [eight operations](docs/JC-LOCAL-API.md) for reading cached messages and managing drafts. Only the desktop can approve a send or mark a chat read.
 
 ## Copy messages
@@ -69,7 +99,7 @@ The five shortcuts rank friends by your share of messages exchanged over the pas
 
 <img src="docs/images/jc-recipients.png" width="380" alt="Forward dialog with Emil and Casey checked in the shortcuts and listed below the search field.">
 
-*Emil and Casey are selected. Choose × beside a name to remove that recipient before sending. All screenshots use sample conversations.*
+*Emil and Casey are selected. Choose × beside a name to remove that recipient before sending.*
 
 With the message box empty, press **↑** or **↓** to browse the previous or next chat in the filtered list. Once you start typing, the arrows move the cursor.
 
