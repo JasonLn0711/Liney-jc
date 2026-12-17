@@ -268,3 +268,6 @@
     margin-right: auto;
   }
 }
+.room-preview .grant-confirm { overflow-wrap: anywhere; margin-block: .75rem; }
+.room-preview details button { min-height: 32px; min-width: 32px; margin: 3px; }
+.room-preview details button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

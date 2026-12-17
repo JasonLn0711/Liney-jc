@@ -58,6 +58,8 @@ export function RoomPreview({
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft>();
+  const [pending, setPending] = useState("");
+  const epoch = useRef(0);
   const [token, setToken] = useState("");
   const [reload, setReload] = useState(0);
   const [large, setLarge] = useState(false);
@@ -67,6 +69,11 @@ export function RoomPreview({
     const el = dialog.current!;
     el.showModal();
     const off = lineyEngine.on((e) => {
+      if (["event.history.lock", "auth.logged_out", "engine.closed"].includes(e.type ?? "")) {
+        epoch.current++;
+        setToken("");
+        setPending("");
+      }
       if ((e.type === "event.message.unsent" || e.type === "event.message.removed") && e.chatId === chatId) {
         setRoom(undefined);
         refresh();
@@ -119,9 +126,18 @@ export function RoomPreview({
   }
   function access(scope: string) {
     void run(async () => {
-      const result = await lineyEngine.request<{ token?: string }>("access.set", { chatId, scope });
-      setToken(result.token ?? "");
-      refresh();
+      const current = ++epoch.current;
+      setToken("");
+      setPending("");
+      try {
+        const result = await lineyEngine.request<{ token?: string }>("access.set", { chatId, scope });
+        if (epoch.current === current) setToken(result.token ?? "");
+      } catch (error) {
+        setRoom(undefined);
+        throw error;
+      } finally {
+        refresh();
+      }
     });
   }
   const last = room?.messages.at(-1);
@@ -332,16 +348,25 @@ export function RoomPreview({
               {room.scope === "off" ? t("ปิด") : room.scope === "read" ? t("อ่านเท่านั้น") : t("อ่านและร่าง")}
             </summary>
             <p>{t("สิทธิ์เฉพาะห้องนี้ คีย์ใหม่จะแทนคีย์เดิม ใช้กับเครื่องมือที่เชื่อถือเท่านั้น")}</p>
-            <button disabled={busy} onClick={() => access("read")}>
-              {t("อ่านเท่านั้น")}
-            </button>
-            <button disabled={busy} onClick={() => access("draft")}>
-              {t("อ่านและร่าง")}
-            </button>
-            <button disabled={busy} onClick={() => access("off")}>
-              {t("ยกเลิกสิทธิ์")}
-            </button>
-            {token && <button onClick={() => copy(token)}>{copyLabel} LINEY_TOKEN</button>}
+            <p>{t("เครื่องมืออาจส่งข้อความให้ AI ภายนอก การปิดหน้าต่างไม่ยกเลิกสิทธิ์")}</p>
+            {!pending ? <>
+              <button disabled={busy} onClick={() => setPending("read")}>{t("อ่านเท่านั้น")}</button>
+              <button disabled={busy} onClick={() => setPending("draft")}>{t("อ่านและร่าง")}</button>
+              {room.scope !== "off" && <button disabled={busy} onClick={() => setPending("off")}>{t("ยกเลิกสิทธิ์")}</button>}
+            </> : <div className="grant-confirm" onKeyDown={e => {
+              if (e.key === "Escape") { e.preventDefault(); setPending(""); }
+            }}>
+              <strong>{name} · {pending === "off" ? t("ยกเลิกสิทธิ์") : pending === "read" ? t("อ่านเท่านั้น") : t("อ่านและร่าง")}</strong>
+              <p>{pending === "off" ? t("ยกเลิกทุกคีย์ของห้องนี้") :
+                pending === "read" ? t("ค้นหาและอ่านข้อความในเครื่อง") : t("เขียนร่างได้ คุณต้องยืนยันก่อนส่ง")}</p>
+              {room.scope !== "off" && <p>{t("คีย์เดิมจะใช้ไม่ได้ ร่างเดิมยังอยู่ในแอป")}</p>}
+              <button autoFocus onClick={() => setPending("")}>{t("ยกเลิก")}</button>
+              <button disabled={busy} onClick={() => access(pending)}>{t("ยืนยัน")}</button>
+            </div>}
+            {token && !pending && <>
+              <p>{t("เก็บคีย์เป็นความลับ ระวังประวัติคลิปบอร์ด")}</p>
+              <button disabled={busy} onClick={() => copy(token)}>{copyLabel} LINEY_TOKEN</button>
+            </>}
           </details>
         )}
       </div>

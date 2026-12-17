@@ -8328,6 +8328,7 @@ function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, o
     { title: "ระบบ", pages: [
       { id: "ขั้นสูง", name: "ขั้นสูง", icon: ShieldCheck, description: "ข้อมูลในเครื่องและเครื่องมือการซิงก์" },
       { id: "นักพัฒนา", name: "นักพัฒนา", icon: KeyRound, description: "เครื่องมือสำหรับตรวจสอบและแก้ปัญหา" },
+      { id: "LocalTools", name: "เครื่องมือในเครื่อง", icon: KeyRound, description: "ตรวจสอบ CLI และสิทธิ์แชต" },
       { id: "เกี่ยวกับ", name: "เกี่ยวกับ Liney", icon: Info, description: "รายละเอียดแอปและเวอร์ชัน" },
     ] },
   ];
@@ -8389,6 +8390,7 @@ function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, o
           {tab === "บริการ LINE" && <LineServicesSettings />}
           {tab === "ขั้นสูง" && <AdvancedSettings onClearHistory={onClearHistory} onFullSync={onFullSync} />}
           {tab === "นักพัฒนา" && <DeveloperSettings settings={settings} onSetting={onSetting} />}
+          {tab === "LocalTools" && <LocalToolsSettings />}
           {tab === "เกี่ยวกับ" && <AboutSettings />}
         </div>
       </motion.section>
@@ -8655,6 +8657,42 @@ function DeveloperSettings({ settings, onSetting }: { settings: AppSettings; onS
       <SettingRow title="Flex / Rich → Raw JSON" subtitle={t("แสดง JSON แทนการ์ดข้อความ Flex และ Rich เพื่อ Debug สามารถสลับกลับในแต่ละข้อความได้ และอาจมีข้อมูลส่วนตัวของข้อความ")}>
         <Toggle checked={settings.developerFlexRaw} onChange={(enabled) => onSetting("developerFlexRaw", enabled)} />
       </SettingRow>
+    </SettingsGroup>
+  </div>;
+}
+
+function LocalToolsSettings() {
+  const {t} = useAppTranslation();
+  const [build, setBuild] = useState<{jcVersion:string; arch:string; tools:string}>();
+  const [notice, setNotice] = useState("");
+  const check = useCallback(async () => {
+    try {
+      if (!window.lineyDesktop) throw new Error();
+      setBuild(await window.lineyDesktop.invoke<NonNullable<typeof build>>("updater_state"));
+      setNotice("");
+    } catch {
+      setBuild(undefined);
+      setNotice(t("กรุณารีเฟรชเพื่อตรวจสอบ"));
+    }
+  }, [t]);
+  useEffect(() => { void Promise.resolve().then(check); }, [check]);
+  const command = "liney-jc doctor --json";
+  return <div className="settings-scroll">
+    <SettingsGroup title={t("เครื่องมือในเครื่อง")}>
+      <SettingRow title={build ? `Liney JC v${build.jcVersion} · ${build.arch}` : "Liney JC"}
+        subtitle={build?.tools === "listening" ? t("บริการพร้อม ยังไม่ได้ตรวจสอบสิทธิ์") :
+          build?.tools === "temporary" ? t("ปิดในโหมดชั่วคราว") : t("ยังยืนยันบริการไม่ได้")}>
+        <button onClick={check}>{t("ตรวจสอบอีกครั้ง")}</button>
+      </SettingRow>
+      <SettingRow title="CLI · Node.js 22+" subtitle={command}>
+        <button onClick={async () => {
+          try { await navigator.clipboard.writeText(command); setNotice(t("คัดลอกแล้ว")); }
+          catch { setNotice(t("กรุณารีเฟรชเพื่อตรวจสอบ")); }
+        }}>{t("คัดลอกคำสั่ง")}</button>
+      </SettingRow>
+      <p>{t("ติดตั้ง CLI ด้วย --install-cli แล้วตรวจสอบในเทอร์มินัล การติดตั้งไม่ให้สิทธิ์แชต")}</p>
+      <p>{t("เปิดตัวอย่างแชตเพื่อให้หรือยกเลิกสิทธิ์")}</p>
+      <p role="status">{notice}</p>
     </SettingsGroup>
   </div>;
 }

@@ -99,7 +99,7 @@ try {
       },
       onEvent: () => () => {},
       window: async () => true,
-      invoke: async () => ({}),
+      invoke: async key => key === "updater_state" ? {arch:"arm64",jcVersion:"1.10.0",tools:"listening"} : {},
       request: async (method, p) => {
         window.calls.push({ method, p });
         switch (method) {
@@ -133,12 +133,15 @@ try {
             return messages;
           case "drafts.rooms":
             return [chat.id];
+          case "access.set":
+            window.grant = p.scope;
+            return p.scope === "off" ? {} : {token:"synthetic"};
           case "preview.get":
             return {
               ...chat,
               latest: chat.lastMessageTime + (window.stale ? 1 : 0),
               messages,
-              scope: "off",
+              scope: window.grant || "off",
               drafts: [{ id: "draft", text: "我會在週四前確認。", revision: 1, replyTo: "113" }],
             };
           default:
@@ -154,6 +157,31 @@ try {
   if (process.env.PREVIEW_CAPTURE) await page.screenshot({ path: process.env.PREVIEW_CAPTURE + ".list.png" });
   await peek.click();
   const modal = page.locator("dialog.room-preview");
+  if (process.env.JC_TOOLS_CHECK) {
+    const action = label => modal.getByRole("button",{name:label,exact:true});
+    await modal.locator("details summary").last().click();
+    await action("授權唯讀").click();
+    await action("取消").click();
+    assert.equal(await page.evaluate(() => window.grant),undefined);
+    await action("授權唯讀").click();
+    await action("確認").click();
+    await modal.getByText(/LINEY_TOKEN/).waitFor();
+    assert.equal(await page.evaluate(() => window.grant),"read");
+    await action("撤銷").click();
+    await action("確認").click();
+    await modal.getByText(/LINEY_TOKEN/).waitFor({state:"hidden"});
+    assert.equal(await page.evaluate(() => window.grant),"off");
+    await page.keyboard.press("Escape");
+    await page.locator('.rail-button[title="設定"]').first().click();
+    await page.getByText("本機工具",{exact:true}).first().click();
+    await page.getByText("本機服務執行中，尚未檢查授權").waitFor();
+    await page.getByText("複製檢查指令").click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()),"liney-jc doctor --json");
+    assert.deepEqual(errors, []);
+    console.log("Local tools, clipboard, grant, cancel and revoke passed");
+    await page.goto(server.resolvedUrls.local[0]);
+    await peek.click();
+  }
   const original = modal.getByRole("button", { name: "查看原文" });
   await original.waitFor();
   assert.equal(await page.evaluate(() => window.calls.some((c) => c.method === "localhistory.get")), false);

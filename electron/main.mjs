@@ -133,6 +133,7 @@ powerMonitor.on("unlock-screen",()=>{
   historyLocked=false;
   broadcast("liney:engine:event",{type:"event.history.unlock"});
 });
+let automationServer;
 let engine = null;
 let engineStarting = null;
 const pending = new Map();
@@ -461,7 +462,7 @@ async function runDesktopCommand(command,args={},owner=null) {
       return { saved: true, path: result.filePath };
     }
     case "updater_state":
-      return { ...updateState, jcVersion };
+      return { ...updateState, jcVersion, arch:process.arch, tools: runtime.temporary ? "temporary" : automationServer?.listening ? "listening" : "offline" };
     case "check_for_updates":
     case "download_update":
     case "install_update":
@@ -734,6 +735,7 @@ app.whenReady().then(async()=>{
   if (!runtime.temporary) {
     try {
       const server=serveAutomation(stateDir,params=>requestEngine("jc.internal.agent",params));
+      automationServer = server;
       app.once("before-quit",()=>server.close());
     } catch { console.warn("Local automation requires a private profile"); }
   }
