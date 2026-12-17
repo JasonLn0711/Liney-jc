@@ -14,5 +14,9 @@ if ! test -f "${NODE_INCLUDE:-/usr/include/node}/node_api.h"; then
   echo "Missing Node-API headers. Set NODE_INCLUDE or install libnode-dev." >&2
   fail=1
 fi
+if ! printf '#include <stdio.h>\n#include <png.h>\n#include <jpeglib.h>\n#include <zlib.h>\n#include <seccomp.h>\n' | cc -x c -fsyntax-only -; then
+  echo "Missing image helper headers. Install libpng-dev libjpeg-dev zlib1g-dev libseccomp-dev." >&2
+  fail=1
+fi
 if [ "$fail" -ne 0 ]; then exit 1; fi
 printf '\nElectron bundles Chromium; no system web engine development package is required.\n'
