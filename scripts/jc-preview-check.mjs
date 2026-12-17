@@ -90,6 +90,9 @@ try {
       friends.forEach((friend,i)=>{friend.name=["Morgan","Blair","Casey","Dana","Emil","Finn","Gina","Studio"][i];friend.avatarUrl=undefined;});
     }
     window.calls = [];
+    const sessionEvent=(phase,more={})=>window.inject({type:"event.session",payload:{
+      viewId:window.task.viewId, generation:"test",purpose:window.task.purpose,phase,remainingMs:60000,...more}});
+    window.sessionEvent=sessionEvent;
     window.lineyDesktop = {
       start: async () => true,
       stop: async () => {},
@@ -99,15 +102,38 @@ try {
       },
       onEvent: () => () => {},
       window: async () => true,
-      invoke: async key => key === "updater_state" ? {arch:"arm64",jcVersion:"1.11.0",tools:"listening"} : {},
+      invoke: async key => key === "updater_state" ? {arch:"arm64",jcVersion:"1.12.0",tools:"listening"} : {},
       request: async (method, p) => {
-        window.calls.push({ method, p });
+        window.calls.push({ method, p:method==="session.confirm"?{language:p.language}:p });
         switch (method) {
+          case "session.prepare": {
+            window.task=p;
+            const result={name:chat.name,purpose:p.purpose,generation:"test",phase:"prepared",remainingMs:120000};
+            if(p.purpose==="image"){
+              const canvas=document.createElement("canvas");
+              canvas.width=240;canvas.height=120;
+              const ctx=canvas.getContext("2d");
+              ctx.fillStyle="#204e54";ctx.fillRect(0,0,240,120);
+              ctx.fillStyle="#fff";ctx.font="bold 24px sans-serif";ctx.fillText("Test PNG",50,70);
+              const data=canvas.toDataURL().split(",")[1];
+              return {...result,image:{data,width:240,height:120,size:atob(data).length}};
+            }
+            return result;
+          }
+          case "session.arm": sessionEvent("armed");return true;
+          case "session.confirm": {
+            if(p.code!=="000321")return false;
+            sessionEvent("confirming");
+            sessionEvent(window.task.purpose==="watch"?"watching":"ready",{remainingMs:30000,delivered:0});
+            return true;
+          }
+          case "session.stop":sessionEvent("closed",{reason:"STOPPED"});return true;
           case "localhistory.impact":
             return { count: 0 };
           case "preview.media":
             return p.messageId==="103"?{dataUrl:photo}:p.messageId==="104"?{url:"data:video/webm;base64,"+clip}:{};
           case "media.preview":
+            if(p.verifySource)return {dataUrl:photo,ticket:"verified"};
             if(!window.retry){window.retry=true;throw Error("Offline");}
             return {dataUrl:photo};
           case "media.video":return {url:"data:video/webm;base64,"+clip};
@@ -423,7 +449,7 @@ try {
     assert.equal(await rows.nth(1).locator("p").textContent(),"Hi 👋 !");
     await rows.nth(1).evaluate(el=>el.scrollIntoView({block:"start"}));
     if(process.env.PREVIEW_CAPTURE)await page.screenshot({path:process.env.PREVIEW_CAPTURE+".emoji-"+lang+".png"});
-    const photo=rows.nth(3).locator("figure button");
+    const photo=rows.nth(3).locator("figure button[aria-expanded]");
     await photo.click();assert.equal(await photo.getAttribute("aria-expanded"),"true");await photo.click();
     const player=rows.nth(4).locator("video");
     await rows.nth(4).scrollIntoViewIfNeeded();
@@ -442,6 +468,88 @@ try {
     await missing.locator("img").waitFor();
     await rows.nth(7).getByRole("button",{name:video}).click();
     await rows.nth(7).locator("video").waitFor();
+    if (process.env.JC_TOOLS_CHECK) {
+      const panel=modal.locator(".session-panel");
+      const arm=panel.locator(".session-body button.peek-action");
+      const stop=panel.locator(".session-stop");
+      const signal=(phase,more={})=>page.evaluate(([phase,more])=>window.sessionEvent(phase,more),[phase,more]);
+      const fit=()=>panel.evaluate(el=>[el,...el.querySelectorAll(".session-body,.session-controls")]
+        .every(e=>e.clientWidth>0 && e.scrollWidth<=e.clientWidth+1 && e.clientHeight>0));
+      const share=rows.nth(3).locator(".session-media");
+      assert(!await page.evaluate(()=>window.calls.some(c=>c.method.startsWith("session."))));
+      await share.click();
+      await page.waitForFunction(()=>window.calls.some(c=>c.method==="media.preview" && c.p.verifySource));
+      assert(!await page.evaluate(()=>window.calls.some(c=>c.method.startsWith("session."))));
+      await share.click();
+      await panel.locator(".session-image img").evaluate(el=>el.decode());
+      assert(await stop.evaluate(el=>el===document.activeElement));
+      await panel.locator(".session-image").click();
+      assert(await fit());
+      await arm.click();
+      await panel.getByText(/attachments receive/).waitFor();
+      await signal("pairing");
+      const code=panel.locator("input");
+      await code.fill("000321");
+      await arm.click();
+      await signal("closed",{reason:"OUTCOME_UNKNOWN"});
+      assert.equal(await panel.locator("img").count(),0);
+      await stop.click();
+      await panel.waitFor({state:"hidden"});
+      await modal.locator("details summary").last().click();
+      const start=modal.locator(".session-launch button");
+      await start.dblclick();
+      await arm.waitFor();
+      assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.method==="session.prepare" && c.p.purpose==="watch").length),1);
+      await arm.click();
+      await panel.getByText(/events watch/).waitFor();
+      await signal("pairing");
+      await code.waitFor();
+      assert(await code.evaluate(el=>el===document.activeElement));
+      await code.fill("123");
+      await code.dispatchEvent("keydown",{key:"Enter",isComposing:true});
+      assert(await arm.isDisabled());
+      await code.fill("000000");
+      await arm.click();
+      await panel.locator("[role=alert]").waitFor();
+      for(const width of [320,390,620]) {
+        await page.setViewportSize({width,height:780});
+        await page.evaluate(()=>document.documentElement.style.fontSize="200%");
+        if(!await fit()) {
+          const detail=await panel.evaluate(el=>[el,...el.querySelectorAll("*")].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>[e.tagName,e.className,e.scrollWidth,e.clientWidth]));
+          assert.fail("Pairing controls overflow at "+width+" in "+lang+" "+JSON.stringify(detail));
+        }
+        await page.evaluate(()=>document.documentElement.style.fontSize="");
+      }
+      await code.fill("000321");
+      await code.press("Tab");
+      assert(await arm.evaluate(el=>el===document.activeElement));
+      await page.keyboard.press("Enter");
+      await code.waitFor({state:"hidden"});
+      assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.method==="session.confirm").at(-1).p.language),lang);
+      await signal("watching",{delivered:3,remainingMs:900000});
+      await panel.locator("span").filter({hasText:/3( 筆)?$/}).last().waitFor();
+      for(const [width,theme] of [[320,"dark"],[390,"light"],[620,"dark"]]){
+        await page.setViewportSize({width,height:720});
+        await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+        assert(await fit(),"Watch controls overflow at "+width+" in "+lang);
+        assert((await stop.boundingBox()).height>=44);
+        if (process.env.PREVIEW_CAPTURE && lang==="zh-TW") await modal.screenshot({path:process.env.PREVIEW_CAPTURE+".session-"+width+".png"});
+      }
+      await signal("detached");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(()=>window.calls.some(c=>c.method==="session.stop"));
+      await stop.click();
+      await panel.waitFor({state:"hidden"});
+      assert(await start.evaluate(el=>el===document.activeElement));
+      await start.click();
+      await arm.waitFor();
+      await page.evaluate(()=>window.inject({type:"event.history.lock"}));
+      await panel.waitFor({state:"hidden"});
+      await page.evaluate(()=>window.inject({type:"event.history.unlock"}));
+      await page.setViewportSize({width:1120,height:780});
+      assert.deepEqual(await effects(),[]);
+      console.log("Temporary session controls, consent, image and lock passed · "+lang);
+    }
     await page.evaluate(()=>{
       window.latestDraft={id:"draft",replyTo:null,text:"Sample",revision:1,source:"tool"};
       window.inject({type:"event.drafts.updated",chatId:"u-test"});
@@ -449,6 +557,31 @@ try {
     await modal.getByText("Sample",{exact:true}).waitFor();
     await modal.locator(".draft-review button").first().click();
     await edit.fill("第二版 · ภาษาไทย · 🗨️");
+    if(process.env.JC_TOOLS_CHECK){
+      const start=modal.locator(".session-launch button");
+      if(!await start.isVisible())await modal.locator("details summary").last().click();
+      await start.click();
+      const panel=modal.locator(".session-panel");
+      await panel.locator(".session-body button.peek-action").click();
+      await panel.getByText(/events watch/).waitFor();
+      await page.evaluate(()=>{
+        const original=window.confirm;
+        const offset=window.calls.length;
+        window.confirm=(question)=>{
+          window.confirm=original;
+          window.stoppedBeforeDiscard=window.calls.slice(offset).some(c=>c.method==="session.stop");
+          return original.call(window,question);
+        };
+      });
+      page.once("dialog",d=>d.dismiss());
+      await modal.locator("footer button").first().click();
+      assert(await page.evaluate(()=>window.stoppedBeforeDiscard));
+      assert.equal(await edit.inputValue(),"第二版 · ภาษาไทย · 🗨️");
+      await panel.locator(".session-stop").click();
+      await panel.waitFor({state:"hidden"});
+      assert(await edit.isVisible());
+      console.log("Temporary access stops before draft discard confirmation · "+lang);
+    }
     await edit.press("Enter");
     await edit.dispatchEvent("keydown",{key:"Enter",code:"Enter",isComposing:true});
     await update(2);
@@ -632,6 +765,27 @@ try {
     await page.locator(".forward-list").evaluate(el=>{el.scrollTop=0;});
     await page.waitForTimeout(400);
     await snap(".forward-modal","recipients");
+    await page.goto(server.resolvedUrls.local[0]+"?guide");
+    await peek.waitFor();
+    await page.evaluate(()=>{window.noDraft=true});
+    await peek.click();
+    await modal.locator("details summary").last().click();
+    await modal.locator(".session-launch button").click();
+    const panel=modal.locator(".session-panel");
+    const arm=panel.locator(".session-body button.peek-action");
+    await arm.click();
+    await panel.getByText(/events watch/).waitFor();
+    await page.evaluate(()=>window.sessionEvent("pairing"));
+    await panel.locator("input").fill("000321");
+    await arm.click();
+    await panel.locator("input").waitFor({state:"hidden"});
+    await page.evaluate(()=>window.sessionEvent("watching",{delivered:3,remainingMs:735000}));
+    await modal.locator("details summary").last().click();
+    await modal.locator(".peek-scroll").evaluate(el=>{el.scrollTop=0});
+    await page.mouse.move(1,1);
+    await panel.getByText(/3$/).last().waitFor();
+    await snap("dialog.room-preview","session-watch");
+    await panel.locator(".session-stop").click();
     assert.deepEqual(errors, []);
   }
   console.log("Preview, copy, large type, review, Escape and explicit receipt passed");

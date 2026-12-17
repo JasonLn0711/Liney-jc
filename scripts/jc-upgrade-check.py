@@ -123,20 +123,58 @@ with tempfile.TemporaryDirectory() as name:
         text = main.read_text()
         start = text.index("          const checks=await win.webContents.executeJavaScript(")
         end = text.index('        }catch(e){console.error("LINEY_ELECTRON_SMOKE_ERROR', start)
-        main.write_text(text[:start]+probe+text[end:])
+        test = probe
+        if package == new and os.environ.get("JC_CHECK_SESSIONS") == "1":
+            # The original package and the live profile are never patched.
+            fixtures = root / "tests/fixtures"
+            engine = resources / "app/electron/dist/engine.mjs"
+            body = engine.read_text()
+            anchor = 'if (method === "jc.internal.session") {'
+            assert body.count(anchor) == 1
+            assert body.count("        handle(request);") == 1
+            body = ('import { AsyncLocalStorage } from "node:async_hooks";\n'
+                    'const auditMethod = new AsyncLocalStorage();\n' +
+                    body.replace("        handle(request);", "        auditMethod.run(request.method,()=>handle(request));"))
+            engine.write_text(body.replace(anchor, (fixtures/"jc-session-worker.js.inc").read_text()+anchor))
+            anchor = "          await session.defaultSession.flushStorageData();"
+            test = test.replace(anchor,(fixtures/"jc-session-main.js.inc").read_text()+anchor)
+            env["JC_CHECK_SESSIONS"] = "1"
+        main.write_text(text[:start]+test+text[end:])
     bus=home/"bus.conf"
     bus.write_text("\n".join(line for line in Path("/usr/share/dbus-1/session.conf").read_text().splitlines() if "standard_session_servicedirs" not in line))
-    run("dbus-run-session","--config-file="+str(bus),"--","xvfb-run","-a","sh","-ec",r'''
+    desktop=["xvfb-run","-a"]
+    if os.environ.get("JC_CHECK_WAYLAND") == "1":
+        env.update(XDG_SESSION_TYPE="wayland", WLR_BACKENDS="headless", WLR_RENDERER="pixman",
+                   WLR_LIBINPUT_NO_DEVICES="1", WLR_HEADLESS_OUTPUTS="1")
+        desktop=["cage","--"]
+    # The private keyring must start before Cage. A daemon started as
+    # Cage's descendant would keep its application pipe open after exit.
+    bootstrap = r'''
       printf %s synthetic | gnome-keyring-daemon --unlock --components=secrets >/dev/null
       gnome-keyring-daemon --start --components=secrets >/dev/null
+      exec "$@"
+    '''
+    run("dbus-run-session","--config-file="+str(bus),"--","sh","-ec",bootstrap,"bus",
+        *desktop,"sh","-ec",r'''
+      ozone=
+      if [ "$XDG_SESSION_TYPE" = wayland ]; then
+        unset DISPLAY LD_LIBRARY_PATH
+        test -n "$WAYLAND_DISPLAY"
+        test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+        ozone=--ozone-platform=wayland
+      fi
       check() {
-        JC_STEP=$1 timeout 25s "$2" >"$HOME/case.log" 2>&1 || { tail -15 "$HOME/case.log";exit 1; }
+        JC_STEP=$1 timeout 25s "$2" $ozone >"$HOME/case.log" 2>&1 || { tail -15 "$HOME/case.log";exit 1; }
         grep "UPGRADE_OK $1" "$HOME/case.log"
         grep PROFILE_FIELDS "$HOME/case.log" || true
+        if [ "${JC_CHECK_SESSIONS:-}" = 1 ] && [ "$1" = return ]; then grep SESSION_OK "$HOME/case.log"; fi
         if [ "${JC_CHECK_DRAFTS:-}" = 1 ]; then grep GRANT_DRAFT_OK "$HOME/case.log"; fi
       }
       check seed "$1"
       check new "$2"
       check rollback "$1"
       check return "$2"
+      touch "$HOME/upgrade-complete"
     ''',"check",*executables)
+    if not (home/"upgrade-complete").is_file():
+        sys.exit("Desktop exited before the upgrade sequence finished")
