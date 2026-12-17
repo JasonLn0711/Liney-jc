@@ -1,6 +1,6 @@
 # Liney JC • Preview and local automation
 
-[版本比較](../README.md#jc-versions) · [目前預覽](#preview-media) · [本機紀錄](#local-history) · [Agent 與草稿](#agent-preview)
+[版本比較](../README.md#jc-versions) · [目前預覽](#preview-media) · [本機紀錄](#local-history) · [Agent 與草稿](#agent-preview) · [SDK、CLI 與 Agent 規劃（提案）](JC-SDK-PLAN.md)
 
 ## Source · 2026-12-16
 
@@ -266,3 +266,78 @@ Jason 補充排名定義（2026/12/16）
 
 - 529 項測試通過。隔離瀏覽器實際讀回四則混合對話及跨畫面連續 14 則訊息，核對順序、姓名、時間和收回提示，並驗證 Esc 取消及快速反白保留剪貼簿。Electron 在 760 與 1190 像素寬度各核對自己和對方的單則文字。
 - v1.9.0 使用 LINEJS 3.6.14。安裝包 `LineyJC-Electron-Preview-1.3.25-jc.11-amd64.deb` 的 SHA-256 為 `10a3dd8e76a330aabe2ae74a856b6e9c62fff584b95042e20bd3f616ff7f8100`。封裝、隔離升降版及 Phase 3 檢查通過。本機桌面與啟動入口已更新，v1.4.0 校驗通過。
+
+<a id="jc-110"></a>
+
+## v1.10.0 本機工具與 ARM64 預覽｜2026-12-17
+
+> /goal 請詳實規劃並徹底執行 v1.10.0 ，並保留這個版本的 profile
+
+[需求與設計](superpowers/specs/2026-12-17-jc-v1.10.0-design.md) · [版本路線](JC-SDK-PLAN.md) · [本機 API](#local-api-v1)
+
+### 使用與資料保留
+
+本機安裝為 Preview 1.3.25-jc.12。程式、桌面選單、已啟用的登入啟動項與選用的兩個 CLI 名稱共用 `~/.local/opt/liney-jc-current`。既有 v1.9.0 程序繼續執行，完整結束後從選單重開才會載入新版。兩版共用原有 Preview 資料、設定與系統金鑰圈。切勿同時開啟兩個版本操作同一個 profile。
+
+此次保留原始資料目錄和 SQLite 檔案，切換前後比對目錄與資料庫 inode 相同。未搬移、重設、匯出或複製執行中的私人 profile，沒有建立獨立時間點備份。保留舊版程式與安裝包只能復原程式版本，無法回到較早的聊天資料狀態。未變更聊天室授權，也未啟動登入前服務。
+
+使用 Node.js 22 以上。安裝器的 `--install-cli` 選項嘗試建立 `~/.local/bin/liney-jc` 與 `~/.local/bin/liney`，遇到同名命令會略過。若 PATH 未包含該目錄，請使用完整路徑。只用桌面時不需另裝 Node。
+
+```sh
+liney-jc --version
+liney-jc doctor --json
+python3 scripts/jc-install-preview.py --check --json
+```
+
+`doctor` 不連線、不使用金鑰。目錄與 socket 權限正常不代表已登入。已獲授權並透過秘密管理工具注入金鑰後才使用 `liney status`。設定的「本機工具」可複製檢查指令。聊天室預覽的 Agent 區塊可先選擇操作，再確認授權、換發或撤銷。換發會使原金鑰失效。工具僅能閱讀授權快取或準備草稿，人工確認仍由桌面處理。
+
+`--error-json` 讓 CLI 在 stderr 提供安全代碼。1 代表服務拒絕或原因未明，2 為輸入問題，3 為本機環境或金鑰問題，4 為尚未連線，5 表示寫入結果未明，130 表示中斷。寫入後中斷先核對桌面草稿。舊模式一般失敗仍回傳 1。MCP 沿用 JSON-RPC。
+
+### 原生建置、安裝與回退
+
+使用 Ubuntu 的原生架構環境，準備 Node 22+、Bun 1.4.4、編譯器、Node 標頭、libsecret-1-dev、pkg-config、dpkg 及桌面驗證工具。本次 GX10 使用 Node 24.22.0、Bun 1.4.5 執行鎖檔安裝，專案提供的 Bun 為 1.4.4。ARM64 使用上游 v0.1.3 aarch64 封存檔，amd64 保留原有固定摘要。每個架構在獨立乾淨目錄執行。
+
+```sh
+bun install --frozen-lockfile
+node node_modules/electron/install.js
+node scripts/electron-build.mjs preview dir
+python3 scripts/jc-user-deb.py
+bun website/build.mjs
+bun test --timeout 30000
+```
+
+本機封裝以相同的 preview dir 參數指定已核對的 Electron 45.7.0 本機解壓目錄。建置產物位於忽略追蹤的 `release-electron/`。這個 DEB 供個人安裝器使用。安裝器支援指定可信 SHA-256，或以 `--trusted-key PUBLIC.pem` 核對相鄰 `.deb.sha256` 的 OpenSSL SHA-256 分離簽章 `.deb.sha256.sig`。信任根需由獨立途徑取得。測試金鑰僅供隔離驗證，此次本機包未以正式發布金鑰簽署。
+
+GX10 本機包 `LineyJC-Electron-Preview-1.3.25-jc.12-arm64.deb` 的 SHA-256 為 `54b19103fc00b26cf27e6b133b814091360d529f9f0b62c86f7e3904fddec82e`。其他建置請用該次獨立可信的摘要。
+
+**回退**。先完整結束桌面與任何受管背景程序，檢查設定檔與原金鑰圈可用。下列命令只適用這台主機保留的已核對 v1.9.0 ARM64 安裝包。舊版沒有新 CLI 啟動器，先移除受管命令。移除命令不會撤銷權限。
+
+```sh
+python3 scripts/jc-install-preview.py --remove-cli
+python3 scripts/jc-install-preview.py \
+  release-electron/rollback/LineyJC-Electron-Preview-1.3.25-jc.11-arm64.deb \
+  0d83f68370e773596cecc7240c8033933fee518754060e9e8559b74ffbd9493b
+```
+
+### 驗收對照
+
+| 項目 | 觀察與範圍 |
+| --- | --- |
+| T01、T02 | Ubuntu 24.04.5 ARM64 的本機 DEB 與封裝後五個 helper、wallet、SQLite 架構檢查通過。安裝檔、Worker、app.asar 及工具檔案與輸出相符。Xvfb 隔離啟動顯示 sandbox、登入視窗、bridge、Engine pong 正常，CSP 違規 0。使用現有受信任沙箱，原生快捷鍵輸入略過。SBOM 426 個元件。 |
+| T03、T04 | [安裝測試](../scripts/jc-cli-install-check.sh)涵蓋含空白路徑、錯誤摘要、合成簽章及遭改動的清單、同名保護、重裝、移除、缺 Node、注入失敗後還原。CLI 從其他目錄啟動，缺金鑰診斷和 JSON 錯誤通過。 |
+| T05–T07 | [自動化](../engine/automation.test.ts)、[本機歷史](../engine/local-history.test.ts)、[CLI](../tests/jc-cli.test.ts)涵蓋合成授權、隱藏與收回、唯讀拒絕、人工接手、版本衝突、回覆遺失與不自動重試。私有 D-Bus 下 locked 和 wallet 兩種啟動均通過，重開後保留合成草稿。 |
+| T08 | [瀏覽器測試](../scripts/jc-preview-check.mjs)以 JC_TOOLS_CHECK=1 驗證取消、唯讀、撤銷、設定頁與複製診斷命令。原預覽、複製、審稿、Esc 和明確已讀流程通過。使用合成內容與模擬 bridge。 |
+| T09、T10 | 隔離環境通過原生加密資料離線升級與重啟、一般 SQLite 無法讀取、敏感標記掃描與無 IP socket 呼叫檢查。以[升降版測試](../scripts/jc-upgrade-check.py)在可拋棄副本中完成 jc.11 → jc.12 → jc.11 → jc.12，三次檢查各保留 30 個設定欄位，回到新版仍讀到測試歷史。此測試包含人工建立的舊資料表情境。 |
+| T11 | 同機兩版交錯，各 10 次 Xvfb 隔離設定檔啟動至 smoke 整體結束中位數 1416 與 1430.5 ms。包含測試與結束成本，並非視窗可用時間。 |
+
+[工具延遲測試](../scripts/jc-cli-bench.ts)以兩版安裝目錄為參數，使用同一個新版合成服務、加密測試資料庫、20 室共 10,000 則資料。每輪每版各暖機 5 次、量測 100 次查詢，每次取 30 則。SDK 在 Bun 內執行，CLI 直接由 Node 執行 liney.mjs，未含 shell 啟動器。單位為毫秒。
+
+| 輪次 | SDK p95 舊 → 新 | CLI p95 舊 → 新 |
+| --- | --- | --- |
+| 1 | 0.380 → 0.427 | 35.943 → 36.631 |
+| 2 | 0.385 → 0.408 | 35.711 → 36.655 |
+| 3 | 0.370 → 0.378 | 36.196 → 35.621 |
+
+第一輪 SDK p95 增幅 12.4%，觸發 10% 審查條件。後兩輪增幅約 5.9% 與 2.3%，未持續超標。保留逐次權限檢查，後續以獨立原生主機複驗。完整 Bun 測試 531 項通過，0 失敗，4,770 次斷言。靜態檢查仍有警告。
+
+**尚未完成的發布條件**。AMD64 與雙架構 CI 尚未實跑。仍需乾淨主機替代沙箱、Wayland、原生影音、長時間閒置及同步回復、完整斷電復原與正式簽章驗證。人員可用性、完整無障礙、指定 Agent 實接及第二帳號已讀觀察各自驗收。未取得這些證據前維持本機預覽，後續版本不自動啟動。

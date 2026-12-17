@@ -4,7 +4,7 @@
 
 An unofficial LINE desktop client for Ubuntu. Preview messages before marking them read, find saved originals after a recall, and review replies drafted by a local agent.
 
-**Daily preview** v1.9.0　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
+**Local preview** [v1.10.0](docs/JC-AUTOMATION.md#jc-110)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
 
 ## Preview a conversation
 
@@ -44,7 +44,8 @@ Find your version in **Settings → About**.
 
 | Version | Feature | What changed for you |
 | --- | --- | --- |
-| **v1.9.0** | [Copy messages](#copy-messages) | Copy one message or hold and drag across several to include names and timestamps. |
+| **v1.10.0** | [Local tools](docs/JC-AUTOMATION.md#jc-110) | Check the CLI without a room key and review access before granting it. Tested locally on Ubuntu ARM64. |
+| v1.9.0 | [Copy messages](#copy-messages) | Copy one message or hold and drag across several to include names and timestamps. |
 | v1.8.0 | [Forwarding and navigation](docs/JC-AUTOMATION.md#forward-navigation) | Check recipient photos, pick from up to five friends and browse chats with ↑ and ↓ in an empty message box. |
 | v1.7.0 | [Media previews](docs/JC-AUTOMATION.md#preview-media) | Select the gray eye to see emoji and stickers, enlarge photos or play videos. Preview labels follow your language. |
 | v1.6.0 | [Local history](docs/JC-AUTOMATION.md#local-history) | Turn on local history to find saved messages and attachments, even after a sender recalls them. |
