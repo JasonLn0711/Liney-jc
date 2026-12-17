@@ -106,7 +106,7 @@ run_smoke() {
     '"copy":true' \
     '"cut":true' \
     '"paste":true' \
-    '"nativeHelpers":6' \
+    '"nativeHelpers":7' \
     '"cspViolations":0' \
     '"enginePong":true'; do
     grep -Fq "$marker" "$logfile" || {

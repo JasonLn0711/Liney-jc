@@ -10,7 +10,7 @@ const pins = read(process.arch === "arm64" ? "scripts/jc-helper-pins-arm64.json"
 const native = "electron/native";
 const manifest = join(native, "jc-integrity.json");
 const current = {};
-for (const name of [...Object.keys(pins), "jc-wallet", "jc-sqlite.node"]) {
+for (const name of [...Object.keys(pins), "jc-wallet", "jc-image", "jc-sqlite.node"]) {
   const path = join(native, name);
   const info = lstatSync(path);
   assert(info.isFile() && !(info.mode & 0o022), "Unsafe native file " + name);

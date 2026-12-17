@@ -1,7 +1,7 @@
 {
   "name": "liney-jc",
   "private": true,
-  "version": "1.3.25-jc.13",
+  "version": "1.3.25-jc.14",
   "license": "LicenseRef-TLL-1.1",
   "type": "module",
   "scripts": {
@@ -32,7 +32,7 @@
     "electron:build:stable": "node scripts/electron-build.mjs stable",
     "electron:build:appimage": "node scripts/electron-build.mjs preview AppImage",
     "electron:smoke": "sh scripts/jc-smoke.sh",
-    "electron:helpers": "node scripts/electron-stage-helpers.mjs && sh scripts/jc-sqlite.sh",
+    "electron:helpers": "node scripts/electron-stage-helpers.mjs && sh scripts/jc-image.sh && sh scripts/jc-sqlite.sh",
     "build:flatpak": "sh scripts/build-flatpak.sh",
     "security:storage": "bun test engine/secure-storage.test.ts engine/rpc-contract.test.ts engine/database.test.ts && sh scripts/jc-wallet-smoke.sh",
     "security:sandbox": "bun test electron/sandbox.test.ts electron/navigation.test.ts && npm run electron:smoke",
@@ -163,6 +163,10 @@
           "sdk.mjs",
           "contract.mjs",
           "sdk.d.mts",
+          "session-wire.mjs",
+          "session-cli.mjs",
+          "session.mjs",
+          "session.d.mts",
           "liney.mjs",
           "liney",
           "package.json"

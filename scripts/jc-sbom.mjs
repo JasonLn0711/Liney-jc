@@ -46,7 +46,9 @@ for(const [location,entry] of Object.entries(bun)) {
 const native=read("electron/native/jc-integrity.json");
 const runtime=JSON.parse(execFileSync("node_modules/electron/dist/electron",["-p","JSON.stringify(process.versions)"],
   {env:{ELECTRON_RUN_AS_NODE:"1",PATH:process.env.PATH},encoding:"utf8"}));
-const inputs = ["automation/contract.mjs","automation/sdk.mjs","automation/liney.mjs","automation/liney",
+const inputs = ["automation/session.mjs","automation/session-cli.mjs","automation/session.d.mts","automation/session-wire.mjs",
+  "contracts/session-v1/wire.mjs","electron/tool-session.mjs","electron/session-wire.mjs","engine/tool-session.ts",
+  "engine/session-controller.ts","engine/attachment-preview.ts","native/jc-image.c","scripts/jc-image.sh","automation/contract.mjs","automation/sdk.mjs","automation/liney.mjs","automation/liney",
   "contracts/local-v1/definitions.mjs","contracts/local-v1/runtime.mjs","scripts/jc-contracts.mjs","package-lock.json","bun.lock","native/jc-wallet.c","native/jc-sqlite.cc",
   "scripts/jc-sqlite.sh","scripts/jc-helper-pins.json","scripts/jc-helper-pins-arm64.json","scripts/jc-linejs-pins.json",
   ...readdirSync("patches").map(name=>"patches/"+name)];

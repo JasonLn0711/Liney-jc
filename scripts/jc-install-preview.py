@@ -117,6 +117,12 @@ with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
     native = binary.parent / "resources/app.asar.unpacked/electron/native"
     manifest = json.loads((native / "jc-integrity.json").read_text())
     required = {"jc-wallet","liney-audio","liney-media","liney-screen","liney-screen-x11","liney-screen-wayland","jc-sqlite.node"}
+    if int(version[1].rsplit(".", 1)[1]) >= 14:
+        required.add("jc-image")
+        tools = binary.parent / "resources/automation"
+        for module in ("session-cli.mjs", "session-wire.mjs", "session.mjs", "session.d.mts"):
+            if (tools / module).is_symlink() or not (tools / module).is_file():
+                parser.error("Incomplete session package")
     if set(manifest) != required:
         parser.error("Incomplete helper manifest")
     for file in [binary, *(native / key for key in required)]:
