@@ -6,16 +6,21 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rename, rm, stat, chmod, readFile } from "node:fs/promises";
+import { mkdir, rename, rm, stat, lstat, chmod, readFile } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve, join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 const project = resolve(dirname(fileURLToPath(import.meta.url)),"..");
-const pins=JSON.parse(await readFile(join(project,"scripts/jc-helper-pins.json"),"utf8"));
+const pins=JSON.parse(await readFile(join(project,"scripts/jc-helper-pins"+(process.arch==="arm64"?"-arm64":"")+".json"),"utf8"));
 const helpers = ["liney-media","liney-audio","liney-screen","liney-screen-wayland","liney-screen-x11"];
 const platforms = {
+  arm64: {
+    sha256:"e1e62c2beb92ab9833149a5febd4439dadf3e2db6e1d7b42877579bdc0b18721",
+    asset:"Liney-0.1.3-linux-aarch64.tar.gz",
+    expectedArch:183,
+  },
   x64: {
     sha256:"59c54186bf58c655918e624de19956d4c483032f59432a1a2e4bd9fc25b1a834",
     asset:"Liney-0.1.3-linux-x86_64.tar.gz",
@@ -23,7 +28,7 @@ const platforms = {
   }
 };
 const cfg=platforms[process.arch];
-if(process.platform!=="linux"||!cfg)throw new Error("Native helper staging currently supports Linux x86_64 only");
+if(process.platform!=="linux"||!cfg)throw new Error("Native helper staging currently supports Linux x86_64 and aarch64");
 const cache = process.env.LINEY_RELEASE_ARCHIVE || join(project,".cache","electron-native",cfg.asset);
 const release = "https://github.com/Cytech-Team/Liney/releases/download/v0.1.3/"+cfg.asset;
 await mkdir(dirname(cache),{recursive:true,mode:0o700});
@@ -56,6 +61,7 @@ for(const name of helpers){
 execFileSync("tar",["-xzf",cache,"-C",destination,"--strip-components=1",...helpers.map(n=>prefix+"/"+n)],{stdio:"inherit"});
 for(const name of helpers){
  const file=join(destination,name);
+ if(!(await lstat(file)).isFile()) throw new Error("Expected a regular helper: "+name);
  if(await sha256(file)!==pins[name])throw new Error("Native helper mismatch: "+name);
  const data=await readFile(file);
  if(data.length<100000 || data[0]!==0x7f || data.toString("ascii",1,4)!=="ELF")throw new Error("Invalid ELF helper: "+name);

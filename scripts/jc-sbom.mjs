@@ -47,7 +47,7 @@ const native=read("electron/native/jc-integrity.json");
 const runtime=JSON.parse(execFileSync("node_modules/electron/dist/electron",["-p","JSON.stringify(process.versions)"],
   {env:{ELECTRON_RUN_AS_NODE:"1",PATH:process.env.PATH},encoding:"utf8"}));
 const inputs = ["package-lock.json","bun.lock","native/jc-wallet.c","native/jc-sqlite.cc",
-  "scripts/jc-sqlite.sh","scripts/jc-helper-pins.json","scripts/jc-linejs-pins.json",
+  "scripts/jc-sqlite.sh","scripts/jc-helper-pins.json","scripts/jc-helper-pins-arm64.json","scripts/jc-linejs-pins.json",
   ...readdirSync("patches").map(name=>"patches/"+name)];
 root.properties=props(Object.fromEntries(inputs.map(f=>[f,sha(f)])));
 function add(name, version, type, digest, attributes={}) {
@@ -67,7 +67,7 @@ for (const [name,digest] of Object.entries(native)) {
 }
 const archive=".cache/electron-native/better-sqlite3-multiple-ciphers-13.2.0.tgz";
 add("SQLite3MC","2.7.1","library",null,{sqlite:"3.54.1",sourceArchive:archive.split("/").pop(),sourceSha256:sha(archive)});
-add("Electron Linux x64",runtime.electron,"application",sha("node_modules/electron/dist/electron"),runtime);
+add("Electron Linux "+process.arch,runtime.electron,"application",sha("node_modules/electron/dist/electron"),runtime);
 const refs = new Set([root["bom-ref"],...bom.components.map(x=>x["bom-ref"])]);
 assert.equal(refs.size,bom.components.length+1);
 for (const item of bom.dependencies) for(const ref of [item.ref,...item.dependsOn]) assert(refs.has(ref),ref);

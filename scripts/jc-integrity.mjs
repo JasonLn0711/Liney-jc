@@ -4,7 +4,9 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 const sha = data => createHash("sha256").update(data).digest("hex");
 const read = file => JSON.parse(readFileSync(file, "utf8"));
-const pins = read("scripts/jc-helper-pins.json");
+const machine = { x64: 62, arm64: 183 }[process.arch];
+assert(machine, "Unsupported native architecture");
+const pins = read(process.arch === "arm64" ? "scripts/jc-helper-pins-arm64.json" : "scripts/jc-helper-pins.json");
 const native = "electron/native";
 const manifest = join(native, "jc-integrity.json");
 const current = {};
@@ -12,7 +14,10 @@ for (const name of [...Object.keys(pins), "jc-wallet", "jc-sqlite.node"]) {
   const path = join(native, name);
   const info = lstatSync(path);
   assert(info.isFile() && !(info.mode & 0o022), "Unsafe native file " + name);
-  current[name] = sha(readFileSync(path));
+  const data = readFileSync(path);
+  assert(data.subarray(0, 4).equals(Buffer.from([127,69,76,70])) && data[4] === 2 &&
+    data[5] === 1 && data.readUInt16LE(18) === machine, "Unexpected ELF architecture: " + name);
+  current[name] = sha(data);
   if (pins[name]) assert.equal(current[name], pins[name], name);
 }
 function collect(dir, prefix = "") {

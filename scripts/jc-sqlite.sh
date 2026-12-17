@@ -22,6 +22,10 @@ obj="$work/sqlite.o"
 cc $flags -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_TEMP_STORE=3 -DSQLITE_THREADSAFE=1 \
     -DSQLITE_USE_URI=0 -DSQLITE_TRUSTED_SCHEMA=0 -DSQLITE_DEFAULT_MEMSTATUS=0 \
     -c "$src/sqlite3.c" -o "$work/sqlite.o"
+if [ -z "${NODE_INCLUDE:-}" ]; then
+  NODE_INCLUDE="$(dirname "$(command -v node)")/../include/node"
+  test -f "$NODE_INCLUDE/node_api.h" || NODE_INCLUDE=/usr/include/node
+fi
 c++ -std=c++17 $flags -Wall -Werror -shared -I"$src" -I"${NODE_INCLUDE:-/usr/include/node}" \
   native/jc-sqlite.cc "$obj" -Wl,-Bsymbolic,-z,relro,-z,now,-z,noexecstack -lpthread -lm -ldl \
   -o "$work/jc-sqlite.node"
