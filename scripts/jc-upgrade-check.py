@@ -75,6 +75,20 @@ probe = r"""
             const result=await js('window.lineyDesktop.request("localhistory.get",{chatId:"room",id:"123"})');
             if(result.versions[0].body!=="offline upgrade")throw Error("Lost data on rollback");
           }
+          if(action==="new" && jcVersion==="1.14.0"){
+            if(!await requestEngine("jc.internal.updateReady"))throw Error("Profile not eligible");
+            if(await js('window.lineyDesktop.request("jc.internal.updateReady",{}).then(()=>true,()=>false)'))throw Error("Exposed private IPC");
+            updateState.managed=false;
+            updateState.status="available";
+            updateState.candidate={version:"1.14.1",linejs:"3.6.14",size:110000000,notes:"測試更新"};
+            win.webContents.send("liney:desktop:event",{name:"liney:open-updater"});
+            await new Promise(resolve=>setTimeout(resolve,800));
+            const visible=await js('document.querySelector(".about-settings")?.innerText||""');
+
+            if(!visible.includes("下載更新") || !visible.includes("1.14.1") || !visible.includes("LINEJS"))throw Error("Missing update controls");
+            if(!await js('Array.from(document.querySelectorAll(".about-settings .setting-row")).every(row=>row.scrollWidth<=row.clientWidth+1)'))throw Error("Update panel overflow");
+            console.log("UPDATE_UI_OK");
+          }
           await session.defaultSession.flushStorageData();
           console.log("UPGRADE_OK",action);
           app.quit();
@@ -166,6 +180,7 @@ with tempfile.TemporaryDirectory() as name:
       check() {
         JC_STEP=$1 timeout 25s "$2" $ozone >"$HOME/case.log" 2>&1 || { tail -15 "$HOME/case.log";exit 1; }
         grep "UPGRADE_OK $1" "$HOME/case.log"
+        grep UPDATE_UI_OK "$HOME/case.log" || true
         grep PROFILE_FIELDS "$HOME/case.log" || true
         if [ "${JC_CHECK_SESSIONS:-}" = 1 ] && [ "$1" = return ]; then grep SESSION_OK "$HOME/case.log"; fi
         if [ "${JC_CHECK_DRAFTS:-}" = 1 ]; then grep GRANT_DRAFT_OK "$HOME/case.log"; fi

@@ -89,6 +89,8 @@ jobs:
         run: test "${TAG#v}" = "$(node -p 'require("./package.json").version')"
       # A release must never publish artifacts that skipped tests, lint, the
       # Electron engine bundle or the React production build.
+      - name: Verify update handoff and recovery
+        run: python3 scripts/jc-switch-test.py
       - name: Release gate (tests, lint, builds, diff check)
         run: npm run verify:release
 

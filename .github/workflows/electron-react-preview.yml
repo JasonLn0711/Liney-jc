@@ -78,6 +78,8 @@ jobs:
         run: npm run electron:helpers
       - name: Test Engine and automation with compiled helpers
         run: bun test --timeout 30000 engine tests/jc-*.test.ts
+      - name: Verify update handoff and recovery
+        run: python3 scripts/jc-switch-test.py
       - name: Verify native helpers can run without missing shared libraries
         run: |
           for helper in liney-media liney-audio liney-screen liney-screen-wayland liney-screen-x11; do
@@ -147,6 +149,7 @@ jobs:
       - name: Package per-user Preview and inspect installed CLI
         run: |
           python3 scripts/jc-user-deb.py
+          node scripts/jc-feed-check.mjs
           export HOME="$(mktemp -d)"
           export XDG_CONFIG_HOME="$HOME/config" XDG_DATA_HOME="$HOME/data"
           python3 scripts/jc-install-preview.py release-electron/*.deb "$(cut -d' ' -f1 release-electron/*.deb.sha256)" --install-cli
