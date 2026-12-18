@@ -6,15 +6,23 @@
 
 Use a reviewed JC package and its trusted SHA-256 digest. Follow the [Ubuntu installation steps](JC-AUTOMATION.md#ubuntu-升級) and [migration guide](JC-PHASE-3.md). Keep the original system keyring when moving encrypted data.
 
-The desktop has no update timer, feed provider or install handler. Electron Builder uses `publish: null` and `--publish never`. [Pinned native helpers](../scripts/electron-stage-helpers.mjs) come from the original Liney project at build time. See the [component review](JC-PHASE-3-supply-chain.md).
+## v1.14.0 Preview
+
+The user-local Linux Preview follows `~/.local/opt/liney-jc-current`. Install the first updater-capable build manually with [the Preview installer](../scripts/jc-install-preview.py). Older builds cannot discover it. The signed public feed is pending. Development, temporary, system-managed, standalone and headless sessions do not install updates through this path.
+
+Open **Settings → About** or **Software updates** on the sign-in screen. A startup check runs after the first window appears. Periodic checks run every six hours, with a retry after resume or reconnection when due. Both checks can be disabled. Automatic download starts off. The desktop asks before installing a specific release. A scheduled restart downloads and verifies that release again. If interrupted, check its status before approving another attempt.
+
+The updater keeps your existing profile, credential namespace and system keyring. **Only the latest two managed database backups are retained. Older snapshots are deleted after a verified copy succeeds.** These snapshots require the original keyring. They do not replace an independent backup of your settings and keys.
+
+[Original proposal in Traditional Chinese](JC-1.14-PLAN.md) · [Implementation and checks](JC-1.14.md) · [LINEJS plan](LINEJS_UPSTREAM_AUTOMATION.md)
 
 ## LINEJS dependency checks
 
-The [LINEJS update plan](LINEJS_UPSTREAM_AUTOMATION.md) covers version detection, isolated testing, review and recovery. Run `node_modules/.bin/bun scripts/update-linejs-release.ts --check` in a prepared checkout for a read-only comparison with JSR. The check reads the project dependency pin. It does not inspect or update a running desktop.
+Run `node_modules/.bin/bun scripts/update-linejs-release.ts --check` for a read-only comparison against the stable JSR version. The [review workflow](../.github/workflows/linejs-auto-update.yml) declares a six-hour schedule with read-only repository access. A newer version triggers an isolated candidate build. A maintainer must review the dependency changes, source pins, both lockfiles, compatibility and protocol tests before signing a complete desktop package. Clients never install LINEJS separately.
 
 ## GitHub
 
-GitHub Actions remains disabled. The [preview workflow](../.github/workflows/electron-react-preview.yml) targets main. The [release workflow](../.github/workflows/release.yml) checks JC build tags against the package version and targets this repository. LINEJS proposals, the legacy website and star charts have no scheduled or automatic publishing jobs. An automated desktop feed would require a JC signing identity, rollback policy and package verification.
+Repository Actions were disabled at the December 18 check. The [preview workflow](../.github/workflows/electron-react-preview.yml) and [release workflow](../.github/workflows/release.yml) now run the supervisor recovery check when enabled. Publishing the signed feed requires separate authorization and a reviewed native package. A Git tag or commit alone cannot trigger a desktop installation.
 
 ## Branch history
 
