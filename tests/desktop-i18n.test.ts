@@ -11,6 +11,19 @@ test("desktop and engine Thai literals have English translations", async () => {
     if (!/[ก-๛]/.test(text)) continue;
     const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
     function visit(node: ts.Node) {
+      // The updater supplies English inline through tr(zh, en, th) or the sign-in language switch.
+      if (path === "src/App.tsx" && ts.isCallExpression(node) && node.expression.getText(file) === "tr"
+        && node.arguments.length === 3 && node.arguments.every(ts.isStringLiteral)) {
+        expect(node.arguments[1].text).toMatch(/[a-z]/i);
+        expect(node.arguments[1].text).not.toMatch(/[ก-๛一-龥]/);
+        return;
+      }
+      if (path === "src/App.tsx" && ts.isConditionalExpression(node) && node.condition.getText(file) === 'language==="th"'
+        && ts.isStringLiteral(node.whenTrue) && ts.isStringLiteral(node.whenFalse) && /[ก-๛]/.test(node.whenTrue.text)) {
+        expect(node.whenFalse.text).toMatch(/[a-z]/i);
+        expect(node.whenFalse.text).not.toMatch(/[ก-๛一-龥]/);
+        return;
+      }
       if (ts.isStringLiteralLike(node) || ts.isJsxText(node)) {
         const key = node.text.trim();
         if (/[ก-๛]/.test(key) && !/^(UPDATE |SELECT )/.test(key)
