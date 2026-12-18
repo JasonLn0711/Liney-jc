@@ -2,6 +2,12 @@
 
 Find your version under **Settings → About**. Each entry pairs the original feature description with the date, package number and engineering summary from the [build ledger](../electron/jc-releases.json). Dates refer to local builds. [Update availability](UPDATE_FEED.md) depends on the release channel.
 
+## v1.14.2 · OpenChat delivery
+
+2026-12-18 · `1.3.25-jc.18`
+
+Liney JC merges confirmed sends by ID, ignores stale pending copies and checks uncertain OpenChat sends on reconnect without automatically sending them again. Check the conversation before retrying. With read counts enabled, your messages show the available count starting at one. A room may provide only some receipts. The engine stores aggregate counts and keeps the recent reader positions in memory for the session.
+
 ## v1.14.1 · [Desktop startup](UPDATE_FEED.md#v1141-preview)
 
 2026-12-18 · `1.3.25-jc.17`

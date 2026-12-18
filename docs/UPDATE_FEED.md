@@ -6,12 +6,14 @@
 
 Use a reviewed JC package and its trusted SHA-256 digest. Follow the [Ubuntu installation steps](JC-AUTOMATION.md#ubuntu-升級) and [migration guide](JC-PHASE-3.md). Keep the original system keyring when moving encrypted data.
 
-## v1.14.1 Preview
+<a id="v1141-preview"></a>
 
-Download the [Ubuntu amd64 Preview DEB and checksum](https://github.com/JasonLn0711/Liney-jc/releases/tag/v1.3.25-jc.17). Use the source at tag `v1.3.25-jc.17` for the installer. Quit Liney JC after pending sends finish. From that source directory, run the following with the downloaded files in the same directory.
+## v1.14.2 Preview
+
+Download the [Ubuntu amd64 Preview DEB and checksum](https://github.com/JasonLn0711/Liney-jc/releases/tag/v1.3.25-jc.18). Use the source at tag `v1.3.25-jc.18` for the installer. Quit Liney JC after pending sends finish. From that source directory, run the following with the downloaded files in the same directory.
 
 ```sh
-deb=LineyJC-Electron-Preview-1.3.25-jc.17-amd64.deb
+deb=LineyJC-Electron-Preview-1.3.25-jc.18-amd64.deb
 sha256sum -c "$deb.sha256" &&
 python3 scripts/jc-install-preview.py "$deb" "$(cut -d' ' -f1 "$deb.sha256")" &&
 systemctl --user daemon-reload
