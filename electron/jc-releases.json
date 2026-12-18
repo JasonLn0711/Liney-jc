@@ -14,5 +14,6 @@
   {"version":"1.11.0","build":"1.3.25-jc.13","date":"2026-12-17","change":"Shared Local API v1 contracts and conflict-safe desktop draft handoff"},
   {"version":"1.12.0","build":"1.3.25-jc.14","date":"2026-12-17","change":"Pair a local tool for time-limited arrival alerts or a single reviewed PNG in the room preview."},
   {"version":"1.13.0","build":"1.3.25-jc.15","date":"2026-12-17","change":"Manage one key per agent, choose chats and page through local history"},
-  {"version":"1.14.0","build":"1.3.25-jc.16","date":"2026-12-18","change":"Check signed Preview releases, stage approved updates and protect the existing profile during restart"}
+  {"version":"1.14.0","build":"1.3.25-jc.16","date":"2026-12-18","change":"Check signed Preview releases, stage approved updates and protect the existing profile during restart"},
+  {"version":"1.14.1","build":"1.3.25-jc.17","date":"2026-12-18","change":"Restore desktop launch when the pre-login service is still running and shut down Chromium cleanly"}
 ]

@@ -4,7 +4,11 @@
 
 An unofficial LINE desktop client for Ubuntu. Preview messages before marking them read, find saved originals after a recall, and review replies drafted by a local agent.
 
-**Local preview** [v1.14.0](docs/UPDATE_FEED.md)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
+**Preview** [v1.14.1](https://github.com/JasonLn0711/Liney-jc/releases/tag/v1.3.25-jc.17)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
+
+## v1.14.1 · Desktop startup fix
+
+If Liney JC was running before sign-in, the [managed launcher](docs/UPDATE_FEED.md#v1141-preview) now waits for the background service to stop before opening the desktop.
 
 ## v1.14.0 · Keep your profile when you update
 
@@ -67,6 +71,7 @@ Find your version in **Settings → About**. [Browse all 16 releases with dates,
 
 | Version | Feature | What changed for you |
 | --- | --- | --- |
+| **v1.14.1** | [Desktop startup](docs/UPDATE_FEED.md#v1141-preview) | Recover when graphical login skips the pre-login handoff. |
 | **v1.14.0** | [Preview updates](docs/UPDATE_FEED.md) | Check for signed releases, approve a restart and keep your profile. The public feed awaits activation. |
 | v1.13.0 | [Agent keys](#agent-keys) | Manage access across chats, exclude private conversations and browse older cached messages. |
 | v1.12.0 | [Temporary access](docs/JC-AUTOMATION.md#jc-112) | Pair a tool for one chat using a six-digit code and desktop confirmation. [Setup and rollback on ARM64](docs/JC-AUTOMATION.md#jc-112-profile) |
@@ -108,7 +113,7 @@ Choose **Download chat history** in the conversation header to save available me
 
 ## Setup
 
-Use a reviewed Liney JC package for Ubuntu. Check the package checksum against the [installation guide](docs/JC-AUTOMATION.md#jc-112-profile) and follow the steps for your version. Install v1.14.0 manually to get the update controls. [LINEJS updates](docs/LINEJS_UPSTREAM_AUTOMATION.md) ship with reviewed desktop builds.
+Use a reviewed Liney JC package for Ubuntu. Follow the [v1.14.1 installation steps](docs/UPDATE_FEED.md#v1141-preview) to update the launcher and service files. [LINEJS updates](docs/LINEJS_UPSTREAM_AUTOMATION.md) ship with reviewed desktop builds.
 
 Preview updates reuse the same profile. [Switching back to an earlier build](docs/JC-AUTOMATION.md#jc-112-profile) keeps the current data. Check any pending sends before you switch. Before moving an encrypted profile, read the [recovery guide](docs/JC-PHASE-3.md). You’ll need the original system keyring.
 

@@ -2,6 +2,12 @@
 
 Find your version under **Settings → About**. Each entry pairs the original feature description with the date, package number and engineering summary from the [build ledger](../electron/jc-releases.json). Dates refer to local builds. [Update availability](UPDATE_FEED.md) depends on the release channel.
 
+## v1.14.1 · [Desktop startup](UPDATE_FEED.md#v1141-preview)
+
+2026-12-18 · `1.3.25-jc.17`
+
+The desktop launcher checks for a running pre-login service and waits for it to stop. Electron can shut down its Worker and Chromium processes before systemd forces cleanup. The installer checks service files in an isolated runtime directory.
+
 ## v1.14.0 · [Preview updates](UPDATE_FEED.md)
 
 2026-12-18 · `1.3.25-jc.16`
