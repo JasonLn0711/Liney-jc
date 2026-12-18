@@ -106,6 +106,8 @@ with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         parser.error("Package checksum mismatch")
     for field, expected in (("Architecture", arch), ("Package", name), ("Version", version[1])):
         value = subprocess.check_output(["dpkg-deb", "-f", archive, field], text=True).strip()
+        if field == "Version":
+            value = value.replace("~jc.", "-jc.")
         if value != expected:
             parser.error("Package metadata mismatch: " + field)
     progress("Extracting to private staging directory")

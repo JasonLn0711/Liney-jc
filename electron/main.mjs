@@ -1,3 +1,4 @@
+import { previewUpdates } from "./preview-update.mjs";
 import { DesktopSessions } from "./tool-session.mjs";
 import {serveAutomation} from "./automation.mjs";
 import { installPermissions } from "./permissions.mjs";
@@ -13,7 +14,8 @@ import { writeFile, mkdir } from "node:fs/promises";
 import { readlinkSync, statfsSync, lstatSync, mkdirSync, rmSync, existsSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { getEditActionCalls, hasNativeEditShortcuts, installFindShortcut, installNativeEditMenu, installNativeEditShortcuts, installQuitShortcut, resetEditActionCalls } from "./edit-menu.mjs";
 import { resolveUpdaterConfig } from "./updater-config.mjs";
 import { channelFromManifest, resolveRuntimePaths } from "./runtime-paths.mjs";
@@ -187,6 +189,86 @@ function quitApp() {
 }
 const updateState = resolveUpdaterConfig({ channel: runtime.channel, version: appVersion });
 
+let updater;
+let switching=false;
+const journal=path.join(runtime.configDir,"switch.json");
+const linejs=JSON.parse(readFileSync(path.join(root,"package.json"),"utf8")).dependencies["@evex/linejs"].split("@").at(-1);
+function lastUpdate() {
+  try { return JSON.parse(readFileSync(journal,"utf8")); } catch { return undefined; }
+}
+function updateInfo() {
+  return {...updateState,...updater?.state(), last:lastUpdate(), linejs, jcVersion, arch:process.arch,
+    tools:runtime.temporary ? "temporary" : automationServer?.listening ? "listening" : "offline"};
+}
+function enableUpdates(win) {
+  if (!bundled || runtime.channel!=="preview" || runtime.temporary || process.env.LINEY_JC_TEST_ROOT || headless) return;
+  const current=path.join(app.getPath("home"),".local/opt/liney-jc-current");
+  const here=()=>lstatSync(current).isSymbolicLink() && readlinkSync(current)===path.dirname(process.execPath);
+  if (!existsSync(current) || !here() || updater || process.env.LINEY_ELECTRON_SMOKE==="1") return;
+  const keys=JSON.parse(readFileSync(path.join(base,"update-keys.json"),"utf8"));
+  if (!keys.length) return;
+  updater=previewUpdates({configDir:runtime.configDir,keys,version:appVersion,resources:process.resourcesPath,
+    notify(version) {
+      broadcast("liney:desktop:event",{name:"liney:update-available",payload:version});
+      if (historyLocked || !Notification.isSupported()) return;
+      const toast=new Notification({title:"Liney JC",body:`v${jcVersion} → v${version}`,icon});
+      toast.on("click",()=>{if(!win.isDestroyed()){win.show();win.focus();win.webContents.send("liney:desktop:event",{name:"liney:open-updater"});}});
+      toast.show();
+    },
+    async switchVersion(candidate) {
+      if (!here() || pending.size || historyLocked || resetting || suspended || !engine || !windows.get("main")?.isVisible() ||
+          !(await requestEngine("jc.internal.updateReady")) || pending.size || historyLocked || resetting || suspended) return false;
+      switching=true;
+      try {
+        const env=["DISPLAY","WAYLAND_DISPLAY","XAUTHORITY","XDG_DATA_HOME","XDG_CONFIG_HOME","XDG_SESSION_TYPE"]
+          .filter(k=>process.env[k]).map(k=>"--setenv="+k+"="+process.env[k]);
+        const unit="liney-jc-update-"+randomUUID();
+        await promisify(execFile)("/usr/bin/systemd-run",["--user","--collect","--unit="+unit,"--service-type=exec",
+          "-p","StandardOutput=null","-p","StandardError=null","-p","LimitCORE=0",...env,
+          "/usr/bin/python3","-I",path.join(process.resourcesPath,"updater/jc-switch.py"),String(process.pid),
+          appVersion,candidate.build,stateDir,runtime.configDir,String(candidate.expires),unit],{timeout:5000,stdio:"ignore"});
+        for(let i=0;i<50;i++){
+          const receipt=lastUpdate();
+          if(receipt?.unit===unit && receipt.status==="waiting"){
+            await session.defaultSession.flushStorageData();
+            await stopEngine();
+            quitApp();
+            return true;
+          }
+          await new Promise(resolve=>setTimeout(resolve,100));
+        }
+        throw Error("handoff");
+      } catch (error) {switching=false;throw error;}
+    }
+  });
+  updateState.managed=false;
+  updateState.error=undefined;
+  void updater.resume();
+  setTimeout(()=>updater.auto(true),15000).unref();
+  setInterval(()=>updater.auto(),300000).unref();
+  powerMonitor.on("resume",()=>updater.auto());
+}
+async function updateAction(owner,args) {
+  if (!updater || !owner || owner!==windows.get("main") || (!owner.isFocused() && args.action!=="online") || historyLocked || switching) return updateInfo();
+  const {action,key,value,language}=args;
+  if (action==="online") {updater.auto();return updateInfo();}
+  if (action==="schedule" || action==="install" || action==="download" || (action==="setting" && key==="automatic" && value)) {
+    const release=updater.state().candidate;
+    if (action!=="setting" && !release) return updateInfo();
+    const [cancel,download,restart,automatic]=language==="zh-TW"
+      ? ["取消","下載並驗證","備份原資料庫並重新啟動","允許背景下載，安裝前仍會詢問"]
+      : language==="th" ? ["ยกเลิก","ดาวน์โหลดและตรวจสอบ","สำรองฐานข้อมูลและเริ่มใหม่","ดาวน์โหลดอัตโนมัติและถามก่อนติดตั้ง"]
+      : ["Cancel","Download and verify","Back up this database and restart","Download automatically and ask before installing"];
+    const label=action==="schedule"?(language==="zh-TW"?"下次開啟時重新下載、驗證、備份並重新啟動":language==="th"?"ดาวน์โหลด ตรวจสอบ สำรองและเริ่มใหม่เมื่อเปิดครั้งถัดไป":"Download again, verify, back up and restart on next launch"):action==="install"?restart:action==="download"?download:automatic;
+    const {response}=await dialog.showMessageBox(owner,{type:"question",buttons:[cancel,label],defaultId:0,cancelId:0,
+      message:action==="setting"?"Liney JC":`Liney JC v${jcVersion} → v${release.version} · LINEJS ${release.linejs}`,detail:label});
+    if(response!==1 || historyLocked || release!==updater.state().candidate) return updateInfo();
+  }
+  const result=await updater.command(action,{key,value});
+  if (action==="later" || action==="check") broadcast("liney:desktop:event",{name:"liney:update-available",payload:action==="later"?null:result.candidate?.version});
+  return updateInfo();
+}
+
 function broadcast(type, payload) {
   for (const win of windows.values()) {
     if (!win.isDestroyed()) win.webContents.send(type, payload);
@@ -253,7 +335,7 @@ function engineRejectAll(reason) {
   pending.clear();
 }
 async function ensureEngine() {
-  if (resetting) throw new Error("Profile reset in progress");
+  if (resetting || switching) throw new Error("Profile unavailable during reset or update");
   if (engine && engine.threadId !== -1) return;
   if (engineStarting) return engineStarting;
   engineStarting = (async () => {
@@ -302,7 +384,7 @@ async function ensureEngine() {
   return engineStarting;
 }
 function requestEngine(method, params={}, timeout=15000) {
-  if (!engine || engine.threadId === -1) return Promise.reject(new Error("LINEJS worker unavailable"));
+  if (switching || !engine || engine.threadId === -1) return Promise.reject(new Error("LINEJS worker unavailable"));
   if (typeof method !== "string" || method.length>100 || !/^[a-z0-9_.-]+$/i.test(method)) return Promise.reject(new Error("Invalid LINEJS method"));
   const id = randomUUID();
   return new Promise((resolve,reject) => {
@@ -510,11 +592,9 @@ async function runDesktopCommand(command,args={},owner=null) {
       return { saved: true, path: result.filePath };
     }
     case "updater_state":
-      return { ...updateState, jcVersion, arch:process.arch, tools: runtime.temporary ? "temporary" : automationServer?.listening ? "listening" : "offline" };
-    case "check_for_updates":
-    case "download_update":
-    case "install_update":
-      throw new Error(updateState.error);
+      return updateInfo();
+    case "preview_update":
+      return updateAction(owner,args);
     case "open_path": {
       // A local viewer requires a real file. Use private tmpfs only for the
       // explicit open action and never accept a renderer-selected disk path.
@@ -780,6 +860,27 @@ async function verifyNativeEditShortcuts(win) {
 
 app.whenReady().then(async()=>{
   if (!primaryInstance) return;
+  const receipt=lastUpdate();
+  if (bundled && runtime.channel==="preview" && !runtime.temporary && receipt?.status==="testing") {
+    const database=path.join(stateDir,"liney.sqlite");
+    if (!lstatSync(database,{throwIfNoEntry:false})?.isFile() || !statSync(database).size) {
+      if (!headless) dialog.showErrorBox("Liney JC","Original database unavailable. Restore the profile before restarting.");
+      app.exit(1);
+      return;
+    }
+    if (!process.argv.includes("--jc-update-trial")) {
+      // An interrupted switch can only return to the known compatible predecessor.
+      try {
+        execFileSync("/usr/bin/python3",["-I",path.join(process.resourcesPath,"updater/jc-switch.py"),"--recover",
+          receipt.old,receipt.new,stateDir,runtime.configDir,"0","recovery"],{timeout:5000,stdio:"ignore"});
+        app.relaunch({execPath:path.join(app.getPath("home"),".local/opt/liney-jc-current/liney-jc-preview")});
+      } catch {
+        if (!headless) dialog.showErrorBox("Liney JC","Update in progress or recovery unavailable. Please retry later.");
+      }
+      app.quit();
+      return;
+    }
+  }
   if (!runtime.temporary) {
     try {
       const server=serveAutomation(stateDir,async params=>{
@@ -865,7 +966,15 @@ app.whenReady().then(async()=>{
     request,
     read:requestEngine,
   }));
-  handleIpc("liney:engine:start",async()=>{await ensureEngine();return true;});
+  handleIpc("liney:engine:start",async(event)=>{
+    if(switching) throw Error("Restart pending");
+    await ensureEngine();
+    if (process.argv.includes("--jc-update-trial") && windows.get("main")?.webContents===event.sender &&
+        lastUpdate()?.new===appVersion && (await requestEngine("jc.internal.updateReady").catch(()=>false))) {
+      await writeFile(path.join(runtime.configDir,"healthy"),String(process.pid),{mode:0o600});
+    }
+    return true;
+  });
   handleIpc("liney:engine:request",async(_event,method,params,timeout)=>{
     if (typeof method !== "string" || method.startsWith("jc.internal.")) throw new Error("Private engine method");
     if (method.startsWith("session.")) {
@@ -920,6 +1029,10 @@ app.whenReady().then(async()=>{
     // Don't start LINEJS without user action; the React UI starts it when ready.
   }
   createWindow();
+  const main=windows.get("main");
+  main.once("ready-to-show",()=>{
+    try { enableUpdates(main); } catch { updateState.status="failed"; }
+  });
 });
 app.on("second-instance",(_event,_argv,_workingDirectory,additionalData)=>{
   if (!primaryInstance || headless || _argv.includes("--jc-headless")) return;

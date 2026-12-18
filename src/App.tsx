@@ -870,11 +870,13 @@ function MainApp() {
   const [profileTarget, setProfileTarget] = useState<{ mid: string; fallbackName?: string; fallbackAvatarUrl?: string } | null>(null);
   const [notesRoom, setNotesRoom] = useState<{ id: string; title: string } | null>(null);
   const [managedChat, setManagedChat] = useState<Chat | null>(null);
+  const [updateAvailable,setUpdateAvailable]=useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState("ทั่วไป");
   // A click on the native "update available" notification opens the update panel.
   useEffect(() => {
     if (!lineyEngine.isNative || !window.lineyDesktop) return;
     return window.lineyDesktop.onEvent((event) => {
+      if (event.name==="liney:update-available") setUpdateAvailable(Boolean(event.payload));
       if (event.name !== "liney:open-updater") return;
       setSettingsInitialTab("เกี่ยวกับ");
       setSettingsOpen(true);
@@ -2059,6 +2061,7 @@ function MainApp() {
   useEffect(() => {
     if (!usesEngineRuntime) return;
     const handleOnline = () => {
+      void invoke("preview_update",{action:"online"}).catch(()=>{});
       if (authenticatedRef.current || !authRecoveryRef.current) return;
       setAuthBusy(true);
       void lineyEngine.request<{ authenticated?: boolean; hasCredential?: boolean }>("auth.reconnect", {}, 120_000)
@@ -4223,6 +4226,7 @@ function MainApp() {
 
   const renderAuthDialog = (required: boolean) => (
     <AuthModal
+      onUpdates={()=>{setSettingsInitialTab("เกี่ยวกับ");setSettingsOpen(true);}}
       language={settings.language}
       engineState={engineState}
       authenticated={authenticated}
@@ -4268,7 +4272,12 @@ function MainApp() {
   if (usesEngineRuntime && !authenticated) {
     return (
       <LanguageProvider language={settings.language}>
-        <div className="auth-gate-shell">{renderAuthDialog(true)}</div>
+        <div className="auth-gate-shell">{settingsOpen && settingsInitialTab==="เกี่ยวกับ"
+          ? <div className="modal-backdrop auth-backdrop"><section className="auth-modal" role="dialog" aria-modal="true" aria-label="Liney JC">
+              <button type="button" autoFocus className="auth-close icon-button" onClick={()=>setSettingsOpen(false)} aria-label={translateText(settings.language,"ปิด")}><X size={18}/></button>
+              <AboutSettings/>
+            </section></div>
+          : renderAuthDialog(true)}</div>
       </LanguageProvider>
     );
   }
@@ -4277,7 +4286,7 @@ function MainApp() {
     <LanguageProvider language={settings.language}>
       <div className={`app-shell ${mobileConversationOpen ? "mobile-conversation-open" : ""}`}>
       <HistoryLock/>
-      <NavRail section={section} onSection={(next) => { setSection(next); setListFilter("all"); setMobileConversationOpen(false); setReplyTarget(null); }} onNotifications={() => { setSection("messages"); setListFilter("unread"); setMobileConversationOpen(false); setReplyTarget(null); }} onSettings={() => { setSettingsInitialTab("ทั่วไป"); setSettingsOpen(true); }} onProfile={() => setAuthOpen(true)} authenticated={authenticated} openchatEnabled={settings.openchat} unreadCount={totalUnread} />
+      <NavRail updateAvailable={updateAvailable} section={section} onSection={(next) => { setSection(next); setListFilter("all"); setMobileConversationOpen(false); setReplyTarget(null); }} onNotifications={() => { setSection("messages"); setListFilter("unread"); setMobileConversationOpen(false); setReplyTarget(null); }} onSettings={() => { setSettingsInitialTab(updateAvailable?"เกี่ยวกับ":"ทั่วไป"); setSettingsOpen(true); }} onProfile={() => setAuthOpen(true)} authenticated={authenticated} openchatEnabled={settings.openchat} unreadCount={totalUnread} />
       {authenticated && previewRoom && <RoomPreview key={previewRoom.id} name={previewRoom.name} chatId={previewRoom.id}
         onClose={()=>setPreviewRoom(null)} onRead={time=>{
           localReadThroughTimeRef.current.set(previewRoom.id,time);
@@ -4440,7 +4449,7 @@ function MainApp() {
         )}
         {notesRoom && <LineNotesModal homeId={notesRoom.id} title={notesRoom.title} onClose={() => setNotesRoom(null)} />}
         {managedChat && (managedChat.kind === "dm" || managedChat.kind === "group") && <LineChatManageModal room={{ id: managedChat.id, kind: managedChat.kind, name: managedChat.name }} friends={allFriends} onUpdated={() => loadLiveFriends()} onClose={() => setManagedChat(null)} />}
-        {settingsOpen && <SettingsModal initialTab={settingsInitialTab} themeMode={themeMode} dark={dark} settings={settings} callAvailable={callAvailable} onLanguageChange={(value) => updateSetting("language", value)} onThemeMode={setThemeMode} onSetting={updateAppSettings} onDensity={(value) => updateSetting("density", value)} onRadius={(value) => updateSetting("radius", value)} onClearHistory={() => void clearLocalHistory()} onClearStickerCache={() => void clearStickerCache()} onFullSync={() => void startFullSync()} onDeviceChange={(key, value) => updateSetting(key, value)} onProfileChange={setProfile} onClose={() => setSettingsOpen(false)} />}
+        {settingsOpen && <SettingsModal key={settingsInitialTab} initialTab={settingsInitialTab} themeMode={themeMode} dark={dark} settings={settings} callAvailable={callAvailable} onLanguageChange={(value) => updateSetting("language", value)} onThemeMode={setThemeMode} onSetting={updateAppSettings} onDensity={(value) => updateSetting("density", value)} onRadius={(value) => updateSetting("radius", value)} onClearHistory={() => void clearLocalHistory()} onClearStickerCache={() => void clearStickerCache()} onFullSync={() => void startFullSync()} onDeviceChange={(key, value) => updateSetting(key, value)} onProfileChange={setProfile} onClose={() => setSettingsOpen(false)} />}
         {callOpen && <CallModal chat={callChat} peer={callPeer} state={callState} muted={callMuted} microphoneAvailable={callMicrophoneAvailable} speakerAvailable={callSpeakerAvailable} error={callError} incomingSupported={callIncomingAvailable} outputDevices={callOutputs} outputTarget={callOutputTarget} onAccept={() => void acceptCall("AUDIO")} onAcceptVideo={() => void acceptCall("VIDEO")} experimentalVideo={settings.experimentalVideoCalls} videoEnabled={callVideoEnabled} cameraAvailable={callCameraAvailable} screenAvailable={callScreenShareAvailable} screenSharing={callScreenSharing} screenTargets={callScreenTargets} screenTarget={callScreenTarget} remoteVideoFrame={callRemoteVideoFrame} videoCapable={callVideoCapable} onToggleVideo={() => void toggleCallVideo()} onToggleScreen={() => void toggleCallScreenShare()} onScreenTarget={setCallScreenTarget} onReject={() => void rejectCall()} onMute={() => void toggleCallMute()} onOutput={(target) => void changeCallOutput(target)} onClose={() => void endCall()} />}
         {usesEngineRuntime && authenticated && syncProgress.visible && (
           <FullSyncPopup
@@ -4715,7 +4724,7 @@ function DetachedImageViewer() {
 }
 
 
-function NavRail({ section, onSection, onNotifications, onSettings, onProfile, authenticated, openchatEnabled, unreadCount }: { section: Section; onSection: (s: Section) => void; onNotifications: () => void; onSettings: () => void; onProfile: () => void; authenticated: boolean; openchatEnabled: boolean; unreadCount: number }) {
+function NavRail({ updateAvailable, section, onSection, onNotifications, onSettings, onProfile, authenticated, openchatEnabled, unreadCount }: { updateAvailable:boolean; section: Section; onSection: (s: Section) => void; onNotifications: () => void; onSettings: () => void; onProfile: () => void; authenticated: boolean; openchatEnabled: boolean; unreadCount: number }) {
   const { t } = useAppTranslation();
   return (
     <aside className="nav-rail" aria-label={t("เมนูหลัก Liney")}>
@@ -4749,6 +4758,7 @@ function NavRail({ section, onSection, onNotifications, onSettings, onProfile, a
         </button>
         <button className="rail-button" onClick={onSettings} title={t("ตั้งค่า")}>
           <Settings size={19} />
+          {updateAvailable && <span className="brand-connected-dot" aria-label="Liney JC ↑" role="img"/>}
           <span className="rail-tooltip">{t("ตั้งค่า")}</span>
         </button>
       </div>
@@ -7694,6 +7704,7 @@ function describeAuthError(raw: string, language: AppLanguage = "th"): { title: 
 }
 
 function AuthModal({
+  onUpdates,
   language,
   engineState,
   authenticated,
@@ -7722,6 +7733,7 @@ function AuthModal({
   onLogout,
   onClose,
 }: {
+  onUpdates: () => void;
   language: AppLanguage;
   engineState: EngineState;
   authenticated: boolean;
@@ -7905,6 +7917,7 @@ function AuthModal({
         {authenticated && !keyImportMode ? (
           <button className="auth-secondary-danger" onClick={() => void onLogout()}>{t("ออกจากระบบบนเครื่องนี้")}</button>
         ) : null}
+        {required && <button type="button" className="secondary-button" onClick={onUpdates}>{language==="zh-TW"?"軟體更新":language==="th"?"อัปเดตซอฟต์แวร์":"Software updates"}</button>}
         {storageMode !== "locked" && <div className="auth-footnote">
           {storageMode === "wallet" ? t("ใช้พวงกุญแจระบบเพื่อเข้ารหัสข้อมูลเข้าสู่ระบบ คีย์ E2EE ประวัติแชต และสื่อที่แคชไว้") : t("เปิดในโปรไฟล์ชั่วคราว ลบข้อมูลเมื่อออกจากแอปตามปกติ ไฟล์ที่บันทึกแยกจะยังอยู่")}
           {!authenticated && storageMode === "session-only" &&
@@ -8699,23 +8712,89 @@ function LocalToolsSettings() {
   </div>;
 }
 
+type UpdateInfo = {
+  version:string; jcVersion:string; channel:string; linejs:string; status:string; managed:boolean;
+  startup:boolean; periodic:boolean; automatic:boolean; checked:number; percent:number;
+  last?:{old:string;new:string;status:string};
+  candidate?:{version:string;linejs:string;size:number;notes:string};
+};
+
 function AboutSettings() {
-  const [build, setBuild] = useState<{ version: string; jcVersion: string; channel: string; error: string }>();
-  useEffect(() => {
-    let active = true;
-    void window.lineyDesktop?.invoke<NonNullable<typeof build>>("updater_state")
-      .then(value => { if (active) setBuild(value); })
-      .catch(() => {});
-    return () => { active = false; };
-  }, []);
+  const {language}=useAppTranslation();
+  const tr=(zh:string,en:string,th:string)=>language==="zh-TW"?zh:language==="th"?th:en;
+  const [build,setBuild]=useState<UpdateInfo>();
+  const [error,setError]=useState(false);
+  const [later,setLater]=useState(false);
+  const refresh=useCallback(async()=>{
+    try { setBuild(await invoke<UpdateInfo>("updater_state")); setError(false); }
+    catch { setError(true); }
+  },[]);
+  useEffect(()=>{
+    void Promise.resolve().then(refresh);
+    window.addEventListener("online",refresh);
+    return ()=>window.removeEventListener("online",refresh);
+  },[refresh]);
+  const status=build?.status??"idle";
+  const busy=["checking","verifying","downloading","switching"].includes(status);
+  useEffect(()=>{
+    if (!busy) return;
+    const timer=window.setInterval(refresh,500);
+    return ()=>window.clearInterval(timer);
+  },[refresh,busy]);
+  async function act(action:string,key?:string,value?:boolean) {
+    try {
+      const task=invoke<UpdateInfo>("preview_update",{action,key,value,language});
+      const timer=window.setInterval(refresh,500);
+      try { await task; } finally { window.clearInterval(timer); }
+      setLater(action==="later");
+      await refresh();
+    } catch { setError(true); }
+  }
+  const labels:Record<string,string>={
+    unconfigured:tr("此安裝尚未啟用受信任的更新來源，請使用經審核的安裝包。","No trusted feed for this installation. Use a reviewed package.","ยังไม่มีแหล่งอัปเดตที่เชื่อถือได้ โปรดใช้แพ็กเกจที่ตรวจสอบแล้ว"),
+    unpublished:tr("尚未發布此平台的簽章更新清單。","No signed update feed has been published for this platform.","ยังไม่มีรายการอัปเดตที่ลงนามสำหรับแพลตฟอร์มนี้"),
+    idle:tr("尚未檢查","Not checked yet","ยังไม่ได้ตรวจสอบ"),
+    checking:tr("檢查中…","Checking…","กำลังตรวจสอบ…"),
+    current:tr("已是最新版本","Up to date","เป็นรุ่นล่าสุดแล้ว"),
+    available:tr("有新版本","Update available","มีรุ่นใหม่"),
+    downloading:tr("下載中","Downloading","กำลังดาวน์โหลด")+" "+(build?.percent??0)+"%",
+    verifying:tr("正在驗證安裝包","Verifying package","กำลังตรวจสอบแพ็กเกจ"),
+    ready:tr("已驗證。請先結束通話、等候訊息送出並解鎖資料庫。","Verified. End calls, finish sending and unlock storage before restarting.","ตรวจสอบแล้ว กรุณาวางสาย ส่งข้อความให้เสร็จและปลดล็อกก่อนเริ่มใหม่"),
+    invalid:tr("安全驗證失敗，已停止更新。","Verification failed. Update stopped.","การตรวจสอบล้มเหลว หยุดอัปเดตแล้ว"),
+    failed:tr("更新未完成。請檢查網路與安裝環境後重試。","Update incomplete. Check network and installation, then retry.","อัปเดตไม่สำเร็จ ตรวจสอบเครือข่ายและลองใหม่"),
+    space:tr("磁碟空間不足","Insufficient disk space","พื้นที่ไม่เพียงพอ"),
+    scheduled:tr("下次開啟時會重新下載、驗證並安裝","Will download again, verify and install on next launch","ดาวน์โหลด ตรวจสอบ และติดตั้งเมื่อเปิดครั้งถัดไป"),
+    blocked:tr("目前無法切換。請等候傳送完成、結束通話並解鎖後重試。","Wait for transfers, end calls and unlock before retrying.","รอการส่ง วางสายและปลดล็อกแล้วลองอีกครั้ง"),
+    switching:tr("準備重新啟動…","Preparing restart…","กำลังเริ่มใหม่…"),
+    installed:tr("更新完成","Installed","อัปเดตแล้ว"),
+    "rolled-back":tr("已回復舊版","Restored previous version","กลับไปใช้รุ่นก่อนแล้ว"),
+  };
+  const next=later?undefined:build?.candidate;
+  const action=(name:string,label:string)=><button type="button" className="secondary-button" onClick={()=>void act(name)}>{label}</button>;
   return <div className="settings-scroll about-settings">
     <div className="settings-placeholder about-hero">
       <div className="placeholder-orb"><Info size={25}/></div>
       <h3>Liney JC</h3>
       <p>Independent development build based on Liney by Cytech Team Development.</p>
-      {build && <><span className="settings-status about-version">v{build.jcVersion} · {build.version} · {build.channel}</span>
-        <p>{build.error}</p></>}
+      {build && <span className="settings-status about-version">v{build.jcVersion} · {build.version} · {build.channel} · LINEJS {build.linejs}</span>}
     </div>
+    <SettingsGroup title={tr("軟體更新","Software updates","อัปเดตซอฟต์แวร์")}>
+      <div role="status"><SettingRow title={later?tr("六小時內暫停提醒","Reminders paused for six hours","หยุดเตือนหกชั่วโมง"):labels[error?"failed":status]} subtitle={build?.checked?new Date(build.checked).toLocaleString(language):""}>
+        {build && !build.managed && !busy && status!=="scheduled" && action("check",tr("立即檢查","Check now","ตรวจสอบ"))}
+        {status==="downloading" && action("cancel",tr("取消","Cancel","ยกเลิก"))}
+      </SettingRow></div>
+      {next && <SettingRow title={`v${next.version} · LINEJS ${next.linejs} · ${(next.size/1048576).toFixed(1)} MB`} subtitle={next.notes}>
+        {!busy && (status==="scheduled"?action("unschedule",tr("取消排程","Cancel schedule","ยกเลิกกำหนดการ")):["ready","blocked"].includes(status)?action("install",tr("重新啟動並更新","Restart and update","เริ่มใหม่และอัปเดต")):action("download",tr("下載更新","Download","ดาวน์โหลด")))}
+      </SettingRow>}
+      {next && !busy && status!=="scheduled" && <SettingRow title={tr("沿用目前的 Profile","Keep this profile","ใช้โปรไฟล์เดิม")} subtitle={tr("切換前備份資料庫，只保留最近兩份，舊備份會自動刪除。","Only the two latest database backups are kept. Older backups are deleted before switching.","สำรองก่อนเปลี่ยนรุ่น เก็บสองชุดล่าสุดและลบชุดเก่าอัตโนมัติ")}>
+        {["ready","blocked"].includes(status)?action("schedule",tr("下次開啟時安裝","Install next launch","ติดตั้งครั้งถัดไป")):action("later",tr("稍後提醒","Remind later","เตือนภายหลัง"))}
+      </SettingRow>}
+      {build && !build.managed && (["startup","periodic","automatic"] as const).map((key,i)=>{
+        const title=[tr("啟動時檢查","Check at startup","ตรวจสอบเมื่อเปิด"),tr("每六小時檢查","Check every six hours","ตรวจสอบทุกหกชั่วโมง"),tr("自動下載，安裝前詢問","Download automatically and ask before installing","ดาวน์โหลดอัตโนมัติและถามก่อนติดตั้ง")][i];
+        return <SettingRow key={key} title={title} subtitle=""><button type="button" aria-label={title} disabled={busy} className={`toggle ${build[key]?"on":""}`} aria-pressed={build[key]} onClick={()=>void act("setting",key,!build[key])}><span/></button></SettingRow>;
+      })}
+      {build?.last && <SettingRow title={labels[build.last.status]??tr("尚未確認更新結果","Update unconfirmed","ยังไม่ยืนยันผล")} subtitle={build.last.old+" → "+build.last.new}><Info size={16}/></SettingRow>}
+    </SettingsGroup>
   </div>;
 }
 

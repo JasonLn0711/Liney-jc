@@ -6833,6 +6833,12 @@ async function handle(request: any) {
   if (parentPort && method.startsWith("jc.internal.")) {
     try {
       const { token, start, length } = request.params ?? {};
+      if (method === "jc.internal.updateReady") {
+        const ready = database.path !== ":memory:" && credentialPersistenceStatus(store) === "wallet" && !callManager.busyForUpdate
+          && database.stats(ACCOUNT_ID).pending === 0;
+        emit({ id, ok: true, result: ready });
+        return;
+      }
       if (method === "jc.internal.reset") {
         await clearLocalSession();
         eraseDataKey(keyring);

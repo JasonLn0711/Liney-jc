@@ -999,6 +999,10 @@ export class CallManager {
     };
   }
 
+  get busyForUpdate(): boolean {
+    return Boolean(this.session || this.activeTransport || this.incoming || this.incomingAnswerAbort);
+  }
+
   get status(): {
     enabled: boolean;
     audio: boolean;

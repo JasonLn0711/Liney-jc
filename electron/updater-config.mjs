@@ -1,4 +1,4 @@
-// No update provider is trusted for the JC development series.
+// Fail closed until the managed Preview launcher and bundled keys are verified.
 export function resolveUpdaterConfig({ channel, version }) {
   return {
     status: "unconfigured",
