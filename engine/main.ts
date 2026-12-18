@@ -37,7 +37,7 @@ import { join } from "node:path";
 import { createInterface, type Interface } from "node:readline";
 import { parentPort } from "node:worker_threads";
 import { runFallbackPolling } from "./events/fallback-polling";
-import { olderSquareHistory, squareEventEnvelope, squareEventToken, withSquareEventToken } from "./square-history";
+import { SquareReads, olderSquareHistory, squareEventEnvelope, squareEventToken, withSquareEventToken } from "./square-history";
 import { OrderedOperationDispatcher, talkOperationIdentity, squareOperationIdentity } from "./events/ordered-operation-dispatcher";
 import { PUSH_HEARTBEAT_CHECK_INTERVAL_MS, PUSH_HEARTBEAT_TIMEOUT_MS, PUSH_STARTUP_GRACE_MS, PUSH_SYNC_RESPONSE_EXTENDED_TIMEOUT_MS, PUSH_SYNC_RESPONSE_TIMEOUT_MS, isPushHeartbeatStale, shouldUsePollingFallback } from "./events/push-health";
 import {
@@ -280,6 +280,8 @@ const talkSenderResolutionCache = new Map<string, Promise<SenderIdentity | null>
 // after group access has been revoked, and re-fetching every startup is wasteful.
 const groupMetadataCheckedAt = new Map<string, number>();
 const GROUP_METADATA_RETRY_MS = 5 * 60_000;
+const squareReads = new SquareReads();
+const pendingSquareReads = new Set<string>();
 const squareSenderCache = new Map<string, SenderIdentity>();
 let ownedStickerCache: { expiresAt: number; stickers: ReturnType<typeof ownedStickersFromPurchases> } | null = null;
 const STICKER_CACHE_TTL_MS = 7 * 24 * 60 * 60_000;
@@ -817,6 +819,7 @@ async function resetSessionState(reason: string): Promise<void> {
   talkSenderResolutionCache.clear();
   groupMetadataCheckedAt.clear();
   squareSenderCache.clear();
+  squareReads.clear();
   await callManager.stop(reason).catch(() => undefined);
 }
 
@@ -935,6 +938,7 @@ async function activateAccount(profile: any): Promise<{ changed: boolean; migrat
     talkSenderResolutionCache.clear();
     groupMetadataCheckedAt.clear();
     squareSenderCache.clear();
+    squareReads.clear();
     ownedStickerCache = null;
     stickerCatalogCache.clear();
   }
@@ -3175,6 +3179,7 @@ async function loadOpenChatList(persist = true, canPersist: () => boolean = () =
 
 async function fetchOpenChatMessagesNormalized(chatId: string, limit: number): Promise<any[]> {
   if (!client) throw new Error("not authenticated");
+  const source = client;
   const collected: any[] = [];
   const selfMid = midString(LineJsAdapter.profileMid(client));
   let syncToken: string | undefined;
@@ -3185,9 +3190,11 @@ async function fetchOpenChatMessagesNormalized(chatId: string, limit: number): P
       limit: 100,
       direction: "FORWARD",
     });
+    if (client !== source) throw Error("OpenChat session changed");
     syncToken = response?.syncToken || syncToken;
     const events: any[] = response?.events ?? [];
     for (const event of events) {
+      squareReads.observe(event?.payload?.notifiedMarkAsRead, chatId);
       const payload = event?.payload?.receiveMessage ?? event?.payload?.sendMessage;
       const squareMessage = payload?.squareMessage;
       const message = squareMessage?.message;
@@ -3200,7 +3207,7 @@ async function fetchOpenChatMessagesNormalized(chatId: string, limit: number): P
         text: contentType === 17 ? (rich?.altText || "Rich message") : displayMessageText(message?.text, contentType, message),
         from: String(message?.from ?? ""),
         to: String(message?.to ?? chatId),
-        isMine: event?.type === "SEND_MESSAGE",
+        isMine: squareEventEnvelope(event)?.isMine ?? false,
         senderName: String(payload?.senderDisplayName ?? ""),
         createdTime: Number(message?.createdTime ?? event?.createdTime ?? Date.now()),
         contentType,
@@ -3229,8 +3236,13 @@ async function fetchOpenChatMessagesNormalized(chatId: string, limit: number): P
     (unique as any[]).filter((item) => !item.isMine).map((item) => item.from),
     (senderMid) => resolveSquareSender(senderMid, fallbackNames.get(senderMid) || ""),
   );
+  if (client !== source) throw Error("OpenChat session changed");
   return decorateReplyReferences((unique as any[]).map((item) => {
     const sender = item.isMine ? null : identities.get(item.from);
+    if (item.isMine) {
+      item.readCount = squareReads.count(chatId, item.id, item.from, item.readCount);
+      item.raw = { ...item.raw, readCount: item.readCount };
+    }
     return {
       ...item,
       senderId: sender?.id ?? item.from,
@@ -4096,9 +4108,11 @@ function reconcileEcho(chatId: string, kind: "dm" | "group" | "openchat", messag
     relatedMessageId: message.replyToId ?? message.relatedMessageId,
     relationType: message.forwarded === true ? "forward" as const : "reply" as const,
   };
-  const match = database.listPendingOutbox(ACCOUNT_ID).find((record) => echoMatches(record, candidate));
+  if (kind === "openchat" && database.getMessage(ACCOUNT_ID, chatId, candidate.id)?.serverId) return undefined;
+  const matches = database.listPendingOutbox(ACCOUNT_ID).filter(record => echoMatches(record, candidate));
+  if (kind === "openchat" && matches.length !== 1) return undefined;
+  const match = matches[0];
   if (!match) return undefined;
-  database.deleteOutbox(ACCOUNT_ID, match.localId);
   return match.localId;
 }
 
@@ -4273,6 +4287,7 @@ const SQUARE_OPERATION_NAMES: Record<string, string> = {
   "0": "RECEIVE_MESSAGE",
   "1": "SEND_MESSAGE",
   "5": "NOTIFIED_DESTROY_MESSAGE",
+  "6": "NOTIFIED_MARK_AS_READ",
   "29": "NOTIFICATION_MESSAGE",
   "47": "NOTIFICATION_MESSAGE_REACTION",
   "54": "NOTIFICATION_THREAD_MESSAGE",
@@ -4482,7 +4497,7 @@ async function handleSquareMessage(
   const from = midString(envelope?.from) || midString(raw?.from) || midString(message?.from);
   const to = midString(envelope?.to) || midString(raw?.to) || midString(message?.to);
   const selfMid = midString(LineJsAdapter.profileMid(next));
-  const isMine = isMineOverride ?? Boolean(selfMid && from === selfMid);
+  const isMine = isMineOverride ?? Boolean(to && raw.id && database.getMessage(ACCOUNT_ID, to, String(raw.id))?.isMine);
   const sender = isMine
     ? null
     : squareSenderCache.get(from) ?? { id: from, name: fallbackName || "OpenChat member", avatarUrl: "" };
@@ -4514,6 +4529,10 @@ async function handleSquareMessage(
     raw: withSquareEventToken(raw, eventToken),
   };
   if (!to) return;
+  if (isMine) {
+    normalized.readCount = squareReads.count(to, normalized.id, from, normalized.readCount);
+    normalized.raw = { ...normalized.raw, readCount: normalized.readCount };
+  }
   if (database.isMessageHidden(ACCOUNT_ID, to, "openchat", String(raw?.id ?? ""))) return;
   let localId: string | undefined;
   try { localId = reconcileEcho(to, "openchat", normalized); } catch { /* UI still receives the event */ }
@@ -4684,6 +4703,23 @@ async function handleSquareOperation(next: LineClient, operation: any): Promise<
   if (client !== next) return;
   const type = operationTypeName(operation?.type, SQUARE_OPERATION_NAMES);
   const payload = operation?.payload ?? {};
+  if (type === "NOTIFIED_MARK_AS_READ" || payload.notifiedMarkAsRead) {
+    const receipt = payload.notifiedMarkAsRead;
+    const room = midString(receipt?.squareChatMid);
+    if (!squareReads.observe(receipt, room) || pendingSquareReads.has(room)) return;
+    // Coalesce bursts from large rooms before updating SQLite and the renderer.
+    pendingSquareReads.add(room);
+    setTimeout(() => {
+      pendingSquareReads.delete(room);
+      if (client !== next) return;
+      try {
+        const changes = database.updateSquareReads(ACCOUNT_ID, room, squareReads);
+        if (changes.length) preSyncedMessages.delete(`openchat:${room}`);
+        for (const message of changes) emit({ type: "event.message.updated", source: "openchat", chatId: room, message });
+      } catch { /* History refresh can recover counts while storage is locked. */ }
+    }, 250).unref();
+    return;
+  }
   if (type === "NOTIFIED_DESTROY_MESSAGE") {
     const event = payload?.notifiedDestroyMessage;
     const chatId = String(event?.squareChatMid ?? "").trim();
@@ -4711,7 +4747,7 @@ async function handleSquareOperation(next: LineClient, operation: any): Promise<
   const envelope = payload?.notificationMessage ?? payload?.sendMessage ?? payload?.receiveMessage;
   const squareRaw = envelope?.squareMessage;
   if (!squareRaw) return;
-  const isMine = type === "SEND_MESSAGE" ? true : type === "RECEIVE_MESSAGE" ? false : undefined;
+  const isMine = type === "SEND_MESSAGE" || envelope === payload.sendMessage ? true : type === "RECEIVE_MESSAGE" ? false : undefined;
   const fallbackName = String(envelope?.senderDisplayName ?? payload?.senderDisplayName ?? "").trim();
   await handleSquareMessage(
     next,
@@ -6058,8 +6094,11 @@ async function sendOutbox(record: OutboxRecord): Promise<unknown> {
   emit({ type: "message.sending", localId: record.localId, chatId: record.chatId });
   try {
     const result = await sendRemoteMessage(sending);
+    const square = record.kind === "openchat" ? (result as any)?.createdSquareMessage?.message : undefined;
+    if (record.kind === "openchat" && !database.getOutbox(ACCOUNT_ID, record.localId)) return result;
     const serverId = serverIdFromResult(result);
-    database.deleteOutbox(ACCOUNT_ID, record.localId);
+    const readCount = square && serverId
+      ? squareReads.count(record.chatId, serverId, midString(square.from), square.readCount) : 0;
     try {
       database.reconcileMessage(ACCOUNT_ID, record.localId, {
         id: serverId ?? record.localId,
@@ -6068,18 +6107,25 @@ async function sendOutbox(record: OutboxRecord): Promise<unknown> {
         text: record.text,
         filename: record.filename,
         isMine: true,
+        senderId: midString(square?.from) || undefined,
+        ...(readCount ? { raw: { ...square, readCount } } : {}),
         createdTime: record.createdAt,
         contentType: record.contentType,
         replyToId: record.relationType === "forward" ? undefined : record.relatedMessageId,
         status: "sent",
       }, serverId);
     } catch {
-      // A self-echo may have inserted the server row first; the event path is
-      // authoritative in that race and the request still succeeded.
+      // Never retry a confirmed send if local reconciliation fails.
+      database.deleteOutbox(ACCOUNT_ID, record.localId);
+      database.updateMessageStatus(ACCOUNT_ID, record.chatId, record.localId, "sent");
     }
     emit({ type: "message.sent", localId: record.localId, chatId: record.chatId, serverId });
+    if (readCount && serverId) {
+      emit({type:"event.message.updated", source:"openchat", chatId:record.chatId, message:{id:serverId, readCount}});
+    }
     return result;
   } catch (error) {
+    if (record.kind === "openchat" && !database.getOutbox(ACCOUNT_ID, record.localId)) return;
     if (record.contentType === 7 && /USER_NOT_STICKER_OWNER|not owned/i.test(error instanceof Error ? error.message : String(error))) {
       const metadata = record.contentMetadata ?? {};
       forgetOwnedSticker(String(metadata.STKPKGID ?? ""), String(metadata.STKID ?? ""));
@@ -6123,7 +6169,6 @@ async function sendMediaOutbox(record: OutboxRecord): Promise<unknown> {
   try {
     const result = await mediaWorker.run(record.localId, (signal) => sendRemoteMedia(sending, record.localId, signal));
     const serverId = serverIdFromResult(result);
-    database.deleteOutbox(ACCOUNT_ID, record.localId);
     try {
       database.reconcileMessage(ACCOUNT_ID, record.localId, {
         id: serverId ?? record.localId,
@@ -6137,13 +6182,18 @@ async function sendMediaOutbox(record: OutboxRecord): Promise<unknown> {
         status: "sent",
       }, serverId);
     } catch {
-      // A self-echo may have inserted the server row first; the event path is
-      // authoritative in that race and the request still succeeded.
+      // Never retry a confirmed send if local reconciliation fails.
+      database.deleteOutbox(ACCOUNT_ID, record.localId);
+      database.updateMessageStatus(ACCOUNT_ID, record.chatId, record.localId, "sent");
     }
     await removeOwnedMediaTemp(record.filePath);
     emit({ type: "message.sent", localId: record.localId, chatId: record.chatId, serverId, contentType: record.contentType });
     return result;
   } catch (error) {
+    if (record.kind === "openchat" && !database.getOutbox(ACCOUNT_ID, record.localId)) {
+      await removeOwnedMediaTemp(record.filePath);
+      return;
+    }
     const uncertain = isUncertainSendError(error);
     const failureInfo = errorInfo(error);
     const failed: OutboxRecord = {
@@ -6187,9 +6237,10 @@ async function reconcileUnknownOutbox(record: OutboxRecord): Promise<string | un
     relatedMessageId: message.replyToId ?? message.relatedMessageId,
     relationType: message.forwarded === true ? "forward" as const : "reply" as const,
   }));
-  if (!matches.length) return undefined;
+  if (!matches.length || (record.kind === "openchat" && matches.length !== 1)) return undefined;
   const ranked = [...matches].sort((a, b) => Math.abs(Number(a.createdTime ?? 0) - record.createdAt) - Math.abs(Number(b.createdTime ?? 0) - record.createdAt));
   const match = ranked[0];
+  if (record.kind === "openchat" && database.getMessage(account, record.chatId, String(match.id))?.serverId) return undefined;
   const second = ranked[1];
   if (second && Math.abs(Number(second.createdTime ?? 0) - Number(match.createdTime ?? 0)) < 1_000) return undefined;
   database.reconcileMessage(ACCOUNT_ID, record.localId, {
@@ -6204,7 +6255,6 @@ async function reconcileUnknownOutbox(record: OutboxRecord): Promise<string | un
     replyToId: record.relationType === "forward" ? undefined : record.relatedMessageId,
     status: "sent",
   }, String(match.id));
-  database.deleteOutbox(ACCOUNT_ID, record.localId);
   await removeOwnedMediaTemp(record.filePath);
   emit({ type: "message.sent", localId: record.localId, chatId: record.chatId, serverId: String(match.id), reconciled: true, contentType: record.contentType });
   return String(match.id);
@@ -6219,6 +6269,12 @@ async function resumePendingOutbox(): Promise<void> {
       if (account !== ACCOUNT_ID) return;
       const current = database.getOutbox(account, record.localId);
       if (!current) return;
+      if (current.kind === "openchat" && current.status === "sending") {
+        current.status = "unknown";
+        database.saveOutbox(account, current);
+        database.updateMessageStatus(account, current.chatId, current.localId, "unknown");
+        emit({type:"message.failed", chatId:current.chatId, localId:current.localId, status:"unknown"});
+      }
       await resumeRecord(current,reconcileUnknownOutbox,async retry=>{
         if (account !== ACCOUNT_ID) return;
         const latest=database.getOutbox(account, retry.localId);

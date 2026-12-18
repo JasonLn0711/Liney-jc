@@ -1,6 +1,7 @@
 import {manageClients, resolveClient, roomClients} from "./client-grants";
 import {draftText, parameters, operation, project, resultFor} from "../automation/contract.mjs";
 import {stickerUrlFromRaw} from "./sticker";
+import type { SquareReads } from "./square-history";
 import {LocalHistory} from "./local-history";
 import {createHash, randomBytes, randomUUID} from "node:crypto";
 import { Database } from "./runtime/sqlite";
@@ -927,7 +928,10 @@ export class LineyDatabase {
         reply_to_id=COALESCE(excluded.reply_to_id, messages.reply_to_id),
         unsent=MAX(messages.unsent, excluded.unsent),
         status=excluded.status,
-        raw_json=COALESCE(excluded.raw_json, messages.raw_json),
+        raw_json=CASE WHEN excluded.kind='openchat' AND excluded.is_mine=1 AND excluded.unsent=0
+          AND json_extract(messages.raw_json,'$.readCount') > coalesce(json_extract(excluded.raw_json,'$.readCount'),0)
+          THEN json_set(coalesce(excluded.raw_json,messages.raw_json),'$.readCount',json_extract(messages.raw_json,'$.readCount'))
+          ELSE COALESCE(excluded.raw_json, messages.raw_json) END,
         updated_at=excluded.updated_at
     `).run(
       accountId,
@@ -958,6 +962,25 @@ export class LineyDatabase {
     if(recalled)this.maskUnsent(accountId,message.chatId,message.id);
   }
 
+  updateSquareReads(accountId: string, chatId: string, reads: SquareReads) {
+    const rows = this.db.query(`
+      SELECT id, sender_id, json_extract(raw_json,'$.readCount') AS total FROM messages
+      WHERE account_id=? AND chat_id=? AND kind='openchat' AND is_mine=1 AND unsent=0 AND status='sent'
+      ORDER BY created_time DESC LIMIT 80
+    `).all(accountId, chatId) as {id:string; sender_id:string; total:number|null}[];
+    const changes: {id:string; readCount:number}[] = [];
+    for (const row of rows) {
+      const readCount = reads.count(chatId, row.id, row.sender_id);
+      if (readCount > (row.total ?? 0)) changes.push({id:row.id, readCount});
+    }
+    if (changes.length) this.transaction(() => {
+      const update = this.db.query(`UPDATE messages SET raw_json=json_set(coalesce(raw_json,'{}'),'$.readCount',?)
+        WHERE account_id=? AND chat_id=? AND id=? AND unsent=0`);
+      for (const item of changes) update.run(item.readCount, accountId, chatId, item.id);
+    });
+    return changes;
+  }
+
   reconcileMessage(accountId: string, localId: string, message: DatabaseMessage, serverId?: string): void {
     this.transaction(() => {
       const local = this.db.query(
@@ -979,7 +1002,14 @@ export class LineyDatabase {
         this.db.query("DELETE FROM messages WHERE account_id = ? AND chat_id = ? AND id = ?")
           .run(accountId, message.chatId, localId);
       }
-      this.writeMessage(accountId, reconciled, serverId);
+      // A late ACK must not overwrite a richer Square history row or push echo.
+      if (message.kind === "openchat" && serverId && !message.raw && this.getMessage(accountId, message.chatId, serverId)) {
+        this.db.query("UPDATE messages SET status='sent', is_mine=1, server_id=? WHERE account_id=? AND chat_id=? AND id=?")
+          .run(serverId, accountId, message.chatId, serverId);
+      } else {
+        this.writeMessage(accountId, reconciled, serverId);
+      }
+      this.deleteOutbox(accountId, localId);
     });
   }
 

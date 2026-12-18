@@ -86,3 +86,25 @@ export function compactTimelineRooms(
     return changed ? { rooms: next } : state;
   });
 }
+
+// ACK and history can arrive in either order. Only explicit IDs identify a send.
+export function settleSend(items: Message[], localId: string, serverId: string): Message[] {
+  const local = items.find(item => item.id === localId && item.author === "me");
+  if (!local) return items;
+  const confirmed = serverId && serverId !== localId ? items.find(item => item.id === serverId) : undefined;
+  const target = confirmed || local;
+  const sent: Message = {
+    ...target,
+    id: serverId || localId,
+    localId,
+    author: "me",
+    status: "sent",
+    sendError: undefined,
+  };
+  return items.flatMap(item => item === target ? [sent] : item === local ? [] : [item]);
+}
+
+export function excludeSettledSends(snapshot: Message[], current: Message[]) {
+  const settled = new Set(current.flatMap(item => item.localId && item.localId !== item.id ? [item.localId] : []));
+  return snapshot.filter(item => !settled.has(item.id));
+}

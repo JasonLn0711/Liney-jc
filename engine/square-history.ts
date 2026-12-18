@@ -45,7 +45,7 @@ export function squareEventEnvelope(event: unknown): SquareEventEnvelope | null 
   return {
     message,
     senderName: String((envelope as any)?.senderDisplayName ?? ""),
-    isMine: type === "SEND_MESSAGE",
+    isMine: type === "SEND_MESSAGE" || type === "1" || Boolean(payload?.sendMessage && !payload.receiveMessage),
     reactionStatus: (envelope as any)?.messageReactionStatus,
     eventToken: asToken(value?.syncToken),
   };
@@ -92,4 +92,38 @@ export function olderSquareHistory<T extends SquareHistoryCandidate>(
     || left.id.localeCompare(right.id)
   ));
   return older;
+}
+
+// Square member IDs differ from Talk profile IDs. Only aggregates leave the engine.
+export class SquareReads {
+  private rooms = new Map<string, Map<string, bigint>>();
+
+  clear() { this.rooms.clear(); }
+
+  observe(event: { squareChatMid?: unknown; sMemberMid?: unknown; messageId?: unknown } | undefined, room: string) {
+    const reader = asToken(event?.sMemberMid);
+    const id = event?.messageId;
+    if (!room || event?.squareChatMid !== room || !reader || reader.length > 128 ||
+        typeof id !== "string" || !/^[1-9]\d{0,19}$/.test(id)) return false;
+    let readers = this.rooms.get(room);
+    if (!readers) {
+      if (this.rooms.size >= 64) this.rooms.delete(this.rooms.keys().next().value!);
+      this.rooms.set(room, readers = new Map());
+    }
+    const boundary = BigInt(id);
+    if ((readers.get(reader) ?? 0n) >= boundary) return false;
+    if (readers.size >= 5000 && !readers.has(reader)) readers.delete(readers.keys().next().value!);
+    readers.set(reader, boundary);
+    return true;
+  }
+
+  count(room: string, id: string, author: string, reported: unknown = 0) {
+    const server = Number.isSafeInteger(reported) && Number(reported) > 0 ? Number(reported) : 0;
+    const readers = this.rooms.get(room);
+    if (!author || !readers || !/^[1-9]\d{0,19}$/.test(id)) return server;
+    let observed = 0;
+    const target = BigInt(id);
+    for (const [member, boundary] of readers) if (member !== author && boundary >= target) observed++;
+    return Math.max(server, observed);
+  }
 }

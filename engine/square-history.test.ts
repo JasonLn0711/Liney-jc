@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  SquareReads,
   olderSquareHistory,
   squareEventEnvelope,
   squareEventToken,
@@ -70,4 +71,23 @@ describe("square history events", () => {
     ], pivot);
     expect(page.map((item) => item.id)).toEqual(["a"]);
   });
+});
+
+
+test("Square receipts exclude self, replays and other rooms and retain server totals", () => {
+  const reads = new SquareReads();
+  const mark = { squareChatMid: "room", sMemberMid: "peer", messageId: "9007199254740993" };
+  expect(reads.observe(mark, "other")).toBe(false);
+  expect(reads.observe(mark, "room")).toBe(true);
+  expect(reads.observe(mark, "room")).toBe(false);
+  expect(reads.observe({ ...mark, messageId: "1" }, "room")).toBe(false);
+  reads.observe({ ...mark, sMemberMid: "me" }, "room");
+  reads.observe({ ...mark, sMemberMid: "second", messageId: "9007199254740992" }, "room");
+  expect(reads.count("room", mark.messageId, "me")).toBe(1);
+  expect(reads.count("room", "9007199254740992", "me")).toBe(2);
+  expect(reads.count("room", "9007199254740994", "me")).toBe(0);
+  expect(reads.count("room", "1", "me", 8)).toBe(8);
+  expect(reads.count("room", "1", "")).toBe(0);
+  reads.clear();
+  expect(reads.count("room", "1", "me")).toBe(0);
 });

@@ -110,6 +110,8 @@ import { pendingNotificationJump } from "./lib/notification-jump";
 import { MarketingSite, type MarketingView } from "./marketing/MarketingSite";
 import {
   compactTimelineRooms,
+  settleSend,
+  excludeSettledSends,
   getTimelineRooms,
   setTimelineRooms as setMessageMap,
   timelineStore,
@@ -1564,24 +1566,18 @@ function MainApp() {
         const localId = String(event.localId ?? "").trim();
         const serverId = String(event.serverId ?? "").trim();
         if (chatId && localId) {
-          setMessageMap((current) => ({
-            ...current,
-            [chatId]: (current[chatId] ?? []).map((item) => {
+          updateTimelineRoom(chatId, items => {
+            if (event.type === "message.sent") return settleSend(items, localId, serverId);
+            return items.map(item => {
               if (item.id !== localId) return item;
               if (event.type === "message.sending") return { ...item, status: "sending", sendError: undefined };
-              if (event.type === "message.failed") return {
+              return {
                 ...item,
                 status: event.status === "unknown" ? "unknown" : "error",
                 sendError: typeof event.errorMessage === "string" ? formatSendError(event.errorMessage) : item.sendError,
               };
-              return {
-                ...item,
-                id: serverId && serverId !== localId ? serverId : item.id,
-                status: "sent",
-                sendError: undefined,
-              };
-            }),
-          }));
+            });
+          });
         }
       }
       if (event.type === "event.message.updated" && event.message && typeof event.message === "object") {
@@ -1593,6 +1589,8 @@ function MainApp() {
             ...current,
             [chatId]: (current[chatId] ?? []).map((item) => item.id === messageId ? {
               ...item,
+              readCount: Math.max(item.readCount ?? 0, raw.readCount ?? 0),
+              readByPeer: item.readByPeer || (raw.readCount ?? 0) > 0,
               senderId: raw.senderId ?? item.senderId,
               senderName: raw.senderName ?? item.senderName,
               senderAvatarUrl: raw.senderAvatarUrl ?? item.senderAvatarUrl,
@@ -1795,7 +1793,7 @@ function MainApp() {
           const sentKey = `${chatId}\u0000${raw.text}`;
           const queue = recentSentRef.current.get(sentKey) ?? [];
           while (queue.length && Date.now() - queue[0].at >= 15_000) queue.shift();
-          const pendingEcho = raw.isMine
+          const pendingEcho = raw.isMine && eventSource !== "openchat"
             ? (raw.localId ? queue.find((entry) => entry.localId === raw.localId) : undefined) ?? queue.shift()
             : undefined;
           if (raw.localId) {
@@ -1804,7 +1802,10 @@ function MainApp() {
           }
           if (queue.length) recentSentRef.current.set(sentKey, queue);
           else recentSentRef.current.delete(sentKey);
-          if (raw.isMine && pendingEcho) {
+          const echoedId = raw.localId;
+          if (raw.isMine && echoedId && eventSource === "openchat" && raw.id) {
+            updateTimelineRoom(chatId, items => settleSend(items, echoedId, raw.id));
+          } else if (raw.isMine && pendingEcho) {
             setMessageMap((current) => ({
               ...current,
               [chatId]: (current[chatId] ?? []).map((item) =>
@@ -1872,7 +1873,17 @@ function MainApp() {
           };
           setMessageMap((current) => {
             const existing = current[chatId] ?? [];
-            const optimisticIndex = raw.isMine
+            const serverIndex = existing.findIndex(item => item.id === serverMessageId);
+            if (serverIndex >= 0 && eventSource === "openchat") {
+              const currentItem = existing[serverIndex];
+              if (currentItem.unsent) return current;
+              const next = [...existing];
+              const readCount = Math.max(currentItem.readCount ?? 0, message.readCount ?? 0);
+              next[serverIndex] = { ...currentItem, readCount, readByPeer: readCount > 0,
+                senderId: raw.senderId || currentItem.senderId, reactions: raw.reactions ?? currentItem.reactions };
+              return { ...current, [chatId]: next };
+            }
+            const optimisticIndex = raw.isMine && eventSource !== "openchat"
               ? existing.findIndex((item) => item.id === raw.localId || (
                 Number(raw.contentType ?? 0) > 0 && Number(item.contentType ?? 0) > 0 && item.status === "sending" &&
                 Math.abs((item.createdTime ?? 0) - (raw.createdTime || Date.now())) < 60_000
@@ -1910,7 +1921,7 @@ function MainApp() {
               };
               return { ...current, [chatId]: next };
             }
-            if (existing.some((item) => item.id === serverMessageId)) return current;
+            if (serverIndex >= 0) return current;
             return { ...current, [chatId]: [...existing, message] };
           });
           const notificationFresh = shouldNotifyMessage({
@@ -2719,9 +2730,11 @@ function MainApp() {
           // A history refresh recreates Message objects. Carry an already
           // hydrated preview forward so a sidebar refresh or room re-open
           // cannot make an image blank while media.preview runs again.
-          const mapped = baseMapped.map((item) => {
+          const snapshot = excludeSettledSends(baseMapped, existing);
+          const mapped = snapshot.map((item) => {
             const previous = previousById.get(item.id);
             if(previous?.unsent)return previous;
+            if (previous?.localId) item = { ...item, localId: previous.localId };
             const keepImage = !item.unsent && Boolean(previous?.image)
               && (chat.kind !== "openchat" || settingsRef.current.autoMedia);
             const readCount = Math.max(item.readCount ?? 0, previous?.readCount ?? 0);
@@ -2730,10 +2743,12 @@ function MainApp() {
               ? { ...item, image: previous?.image, text: undefined, ...readState }
               : { ...item, ...readState };
           });
+          const stale = snapshot.length !== baseMapped.length;
           const serverIds = new Set(mapped.map((item) => item.id));
           const newestServerTime = mapped.reduce((max, item) => Math.max(max, item.createdTime ?? 0), 0);
           const localOnly = existing.filter((item) => {
             if (serverIds.has(item.id)) return false;
+            if (stale && item.localId) return true;
             // Keep optimistic/recent live messages while LINE's history
             // endpoint is still catching up. This applies to incoming events
             // too; otherwise a sidebar refresh could immediately erase a
@@ -6933,7 +6948,9 @@ function Conversation({
                     {message.edited && !message.unsent ? message.author==="me"?<span className="message-edited">{t("แก้ไขแล้ว")}</span>:<HistoryInline edited chatId={chat.id} id={message.id} onView={guardHistory}/> : null}
                     {message.author === "me" && (message.readByPeer || (message.readCount ?? 0) > 0) ? (
                       <span className="message-read-receipt">
-                        {showReadCount && (message.readCount ?? 0) > 1 ? t("อ่านแล้ว {{count}} คน", { count: message.readCount ?? 0 }) : t("อ่านแล้ว")}
+                        {showReadCount && chat.kind === "openchat" && message.readCount === 1
+                          ? (language === "en" ? "Read by 1 person" : t("อ่านแล้ว {{count}} คน", { count: 1 }))
+                          : showReadCount && (message.readCount ?? 0) > 1 ? t("อ่านแล้ว {{count}} คน", { count: message.readCount ?? 0 }) : t("อ่านแล้ว")}
                       </span>
                     ) : null}
                     <time>{message.time}</time>

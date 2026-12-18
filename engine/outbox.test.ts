@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  resumeRecord,
   echoMatches,
   isRetryableError,
   isUncertainSendError,
@@ -127,4 +128,12 @@ describe("forward echo without a reply target", () => {
       relationType: "forward", createdTime: forward.createdAt,
     })).toBe(true);
   });
+});
+
+test("reconnecting never resends an unconfirmed OpenChat message", async () => {
+  const sent: string[] = [];
+  for (const status of ["unknown", "sending", "queued"] as const) {
+    await resumeRecord({ ...record, kind: "openchat", status }, async () => undefined, async () => sent.push(status));
+  }
+  expect(sent).toEqual(["queued"]);
 });

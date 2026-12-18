@@ -107,7 +107,8 @@ export async function resumeRecord(
   dispatch: (record:OutboxRecord)=>Promise<unknown>,
 ): Promise<void> {
   if(current.status === "unknown" || current.status === "sending"){
-    if(await reconcile(current) || requiresDraftReconciliation(current)) return;
+    // Square history can lag the send. A missing echo does not authorize another send.
+    if(await reconcile(current) || current.kind === "openchat" || requiresDraftReconciliation(current)) return;
   } else if(current.status !== "queued") return;
   await dispatch({...current,status:"queued",nextAttemptAt:undefined});
 }

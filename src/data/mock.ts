@@ -95,6 +95,7 @@ export type RichMessageData = {
 
 export type Message = {
   id: string;
+  localId?: string;
   author: "me" | "them";
   text?: string;
   time: string;

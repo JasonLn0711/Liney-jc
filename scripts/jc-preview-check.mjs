@@ -149,6 +149,7 @@ try {
             return { authenticated: true, storage: { mode: "wallet" } };
           case "profile.get":
             return { displayName: guide ? "Alex" : "Test" };
+          case "openchat.list": return location.search.includes("square") ? [{...chat,kind:"openchat",id:"m-square",name:"Test Square"}] : [];
           case "chats.list":
             return actions ? [chat,...friends] : [chat];
           case "friends.list":return actions ? [chat,...friends] : [];
@@ -180,6 +181,7 @@ try {
             return {};
           case "drafts.outcome": return {state:window.outcome||"draft"};
           case "message.send":
+            if(p.chatId==="m-square"){window.pending=p;await new Promise(resolve=>window.done=resolve);return {};}
             if(window.loseSend) {window.noDraft=true;throw Error("synthetic timeout")}
             return {};
           case "preview.get":
@@ -829,6 +831,31 @@ try {
     assert.deepEqual(errors, []);
   }
   console.log("Preview, copy, large type, review, Escape and explicit receipt passed");
+  await page.goto(server.resolvedUrls.local[0]+"?square");
+  await page.locator('.nav-rail button[aria-label="社群"]').click();
+  await page.getByText("Test Square",{exact:true}).first().click();
+  const squareInput=page.locator('textarea:visible').first();
+  await squareInput.fill("synthetic echo");
+  await squareInput.press("Enter");
+  await page.waitForFunction(()=>window.pending);
+  await page.evaluate(()=>{
+    const {chatId,text,localId}=window.pending;
+    if(chatId!=="m-square")throw Error("wrong room");
+    const message={id:"99999999999999999",isMine:true,chatId,text,createdTime:Date.now(),contentType:0};
+    window.inject({type:"event.message",payload:{message,source:"openchat"}});
+    window.inject({type:"message.sent",payload:{localId,chatId,serverId:message.id}});
+    window.inject({type:"event.message",payload:{message:{...message,localId},source:"openchat"}});
+    window.inject({type:"event.message.updated",payload:{chatId,message:{id:message.id,readCount:1},source:"openchat"}});
+    window.done({});
+  });
+  const receipt=page.locator(".message-read-receipt");
+  await receipt.filter({hasText:"已讀 1 人"}).waitFor();
+  await page.evaluate(()=>window.inject({type:"event.message.updated",payload:{chatId:"m-square",source:"openchat",message:{id:"99999999999999999",readCount:3}}}));
+  await receipt.filter({hasText:"已讀 3 人"}).waitFor();
+  assert.equal(await page.locator(".message-row").filter({hasText:"synthetic echo"}).count(),1);
+  assert.equal(await page.locator(".send-state").count(),0);
+  assert.deepEqual(errors,[]);
+  console.log("OpenChat synthetic echo, ACK, repeat push and 1→3 receipt passed");
 } finally {
   await browser.close();
   await server.close();
