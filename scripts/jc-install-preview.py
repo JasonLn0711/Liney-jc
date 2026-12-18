@@ -14,6 +14,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -169,13 +170,22 @@ menu = data / "applications" / (app_id + ".desktop")
 startup = config / "autostart" / menu.name
 units = config / "systemd/user"
 legacy = startup.with_name(name + ".desktop")
+prelogin = units / "liney-jc-prelogin.service"
+marker = "# Managed by Liney JC Preview installer\n"
+managed_units = args.prelogin_units or (prelogin.is_file() and not prelogin.is_symlink() and prelogin.read_text().startswith(marker))
+launcher = base / "liney-jc-launch"
+if managed_units and (launcher.is_symlink() or (launcher.exists() and not launcher.read_text().startswith("#!/bin/sh\n" + marker))):
+    parser.error("Unmanaged Preview launcher")
+desktop_target = launcher if managed_units else current / name
 if menu.is_symlink() or icon.is_symlink() or (menu.exists() and not any(
-        line.startswith(f'Exec="{base}/liney-jc-') and line.endswith('/liney-jc-preview"')
+        line == f'Exec="{launcher}"' or (line.startswith(f'Exec="{base}/liney-jc-') and line.endswith('/liney-jc-preview"'))
         for line in menu.read_text().splitlines())):
     parser.error("Unmanaged desktop entry")
 if icon.exists() and not menu.exists():
     parser.error("Unmanaged desktop icon")
-paths = [menu, icon, startup, legacy, current, *[units / f"liney-jc-{u}.service" for u in ("prelogin","handoff")]]
+paths = [menu, icon, startup, legacy, current]
+if managed_units:
+    paths.extend([launcher, prelogin, units / "liney-jc-handoff.service"])
 if args.install_cli:
     for link in links:
         if owned(link):
@@ -217,6 +227,21 @@ def rollback_on_error():
 
 progress("Updating managed launchers; active sessions will keep running")
 with rollback_on_error():
+    if managed_units:
+        # XDG startup can run before (or without) graphical-session-pre.target.
+        with tempfile.TemporaryDirectory(dir=base) as tmp:
+            script = Path(tmp) / launcher.name
+            script.write_text(f"""#!/bin/sh
+{marker}state=$(/usr/bin/timeout 3 /usr/bin/systemctl --user show -p ActiveState --value liney-jc-prelogin.service 2>/dev/null)
+case "$state" in
+active|activating|deactivating|reloading)
+    /usr/bin/timeout 20 /usr/bin/systemctl --user stop liney-jc-prelogin.service || exit 1
+    ;;
+esac
+exec {shlex.quote(str(current / name))}
+""")
+            script.chmod(0o700)
+            script.replace(launcher)
     icon.parent.mkdir(parents=True, exist_ok=True)
     menu.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=menu.parent) as tmp:
@@ -226,7 +251,7 @@ Type=Application
 Name=Liney JC
 Comment=Unofficial LINE chat client for Ubuntu
 Comment[zh_TW]=非官方 LINE 桌面通訊軟體
-Exec="{current / name}"
+Exec="{desktop_target}"
 Icon={icon}
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
@@ -252,27 +277,31 @@ X-GNOME-Autostart-enabled=true
             if startup.is_symlink() and startup.resolve() == menu.resolve():
                 legacy.unlink()
             else:
-                legacy.write_text(re.sub(r'(?m)^Exec=.*$', lambda _: f'Exec="{current / name}"', old))
+                legacy.write_text(re.sub(r'(?m)^Exec=.*$', lambda _: f'Exec="{desktop_target}"', old))
 
     with tempfile.TemporaryDirectory(dir=base) as folder:
         pointer = Path(folder) / "next"
         pointer.symlink_to(target)
         pointer.replace(current)
-    prelogin = units / "liney-jc-prelogin.service"
-    marker = "# Managed by Liney JC Preview installer\n"
-    if args.prelogin_units or (prelogin.is_file() and not prelogin.is_symlink() and prelogin.read_text().startswith(marker)):
+    if managed_units:
         units.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=units) as staging:
             staged_units = []
+            # Keep the installer's handoff fixes when reinstalling an older DEB.
+            templates = root / "packaging/systemd"
+            if not templates.is_dir():
+                templates = target / "resources/systemd"
             for unit in ("liney-jc-prelogin.service", "liney-jc-handoff.service"):
                 target_unit = units / unit
                 if target_unit.is_symlink() or (target_unit.exists() and not target_unit.read_text().startswith(marker)):
                     parser.error("Existing unmanaged user unit: " + unit)
-                template = (target / "resources/systemd" / unit).read_text()
+                template = (templates / unit).read_text()
                 path = Path(staging) / unit
                 path.write_text(marker + template.replace("%h/.local/bin/liney-jc-preview", f'"{current / name}"'))
                 staged_units.append(path)
-            subprocess.run(["systemd-analyze", "--user", "verify", *staged_units], check=True)
+            # Verification may bind systemd/private. Keep it off the live user bus.
+            subprocess.run(["systemd-analyze", "--user", "verify", *staged_units], check=True,
+                           env={**os.environ, "XDG_RUNTIME_DIR": staging, "DBUS_SESSION_BUS_ADDRESS": f"unix:path={staging}/absent"})
             for path in staged_units:
                 path.replace(units / path.name)
             progress("Staged pre-login units")

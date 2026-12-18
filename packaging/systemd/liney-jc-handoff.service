@@ -1,13 +1,12 @@
 [Unit]
 Description=Release Liney JC before graphical autostart
-Conflicts=liney-jc-prelogin.service
-After=liney-jc-prelogin.service
 Before=graphical-session-pre.target
 PartOf=graphical-session.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/true
+ExecStart=/usr/bin/systemctl --user stop liney-jc-prelogin.service
+TimeoutStartSec=20
 RemainAfterExit=yes
 
 [Install]

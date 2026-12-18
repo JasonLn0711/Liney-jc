@@ -104,7 +104,9 @@ Success returns `{version:1,ok:true,result}`. Failures return `{version:1,ok:fal
 
 ### Background operation
 
-The optional user services keep the same Electron main process and Worker design. The pre-login service runs without a display. When the keyring stays locked it waits and retries. At graphical session startup the handoff unit stops the pre-login process before XDG autostart opens the desktop. A short disconnect is expected. The desktop owns the socket until it quits. Use close-to-tray to keep the desktop running.
+The optional pre-login service runs Electron without a display and retries while the keyring is locked. At graphical login, the handoff service asks systemd to stop it. With `KillMode=mixed`, Electron receives SIGTERM first and can close the Worker and Chromium processes. A short disconnect is expected.
+
+The managed menu entry and its XDG autostart link also check the pre-login service before launching. If it is still running, the launcher waits for it to stop. If that stop fails, check `systemctl --user status liney-jc-prelogin.service` locally before retrying. Keep the profile lock intact. When the user manager is unavailable, Electron still enforces one instance per profile. Use close-to-tray to keep the desktop running.
 
 For a later approved installation, the preview installer accepts `--autostart --prelogin-units` with the DEB and trusted SHA-256. It renders executable paths and stages units only. Verify existing autostart entries point to the same build. Enabling both units with a user manager that starts at boot is a separate deployment step. No TPM enrollment, automatic login, unencrypted key file or live account change is required for the locked startup mode.
 

@@ -12,7 +12,29 @@ python3 scripts/jc-install-preview.py "$1" "$2" --autostart --prelogin-units
 set -- "$home"/.local/opt/liney-jc-preview-*/liney-jc-preview
 test "$#" = 1
 grep -Fq "ExecStart=\"$HOME/.local/opt/liney-jc-current/liney-jc-preview\"" "$XDG_CONFIG_HOME/systemd/user/liney-jc-prelogin.service"
-test -L "$XDG_CONFIG_HOME/autostart/io.github.jasonln0711.LineyJC.Preview.desktop"
+startup="$XDG_CONFIG_HOME/autostart/io.github.jasonln0711.LineyJC.Preview.desktop"
+launcher="$HOME/.local/opt/liney-jc-launch"
+test -L "$startup"
+grep -Fxq "Exec=\"$launcher\"" "$startup"
+test "$(stat -c %a "$launcher")" = 700
+grep -Fxq 'KillMode=mixed' "$XDG_CONFIG_HOME/systemd/user/liney-jc-prelogin.service"
+grep -Fxq 'ExecStart=/usr/bin/systemctl --user stop liney-jc-prelogin.service' "$XDG_CONFIG_HOME/systemd/user/liney-jc-handoff.service"
+test ! -e "$XDG_RUNTIME_DIR/systemd/private"
+# Exercise handoff ordering without contacting the real service manager.
+sed -e "s|/usr/bin/systemctl|$home/service|g" -e 's|^exec .*|echo desktop >> "$HOME/events"|' "$launcher" > "$home/launch"
+cat > "$home/service" <<'EOF'
+#!/bin/sh
+case "$*" in
+  "--user show -p ActiveState --value liney-jc-prelogin.service") echo "$STATE" ;;
+  "--user stop liney-jc-prelogin.service") echo stop >> "$HOME/events"; exit "${STOP_CODE:-0}" ;;
+  *) exit 2 ;;
+esac
+EOF
+chmod 700 "$home/service"
+STATE=active sh "$home/launch"
+STATE=inactive sh "$home/launch"
+if STATE=activating STOP_CODE=1 sh "$home/launch"; then exit 1; fi
+printf 'stop\ndesktop\ndesktop\nstop\n' | cmp - "$home/events"
 for file in liney liney-codex contract.mjs sdk.mjs sdk.d.mts session.mjs session.d.mts session-wire.mjs session-cli.mjs liney.mjs package.json; do
   cmp "automation/$file" "$(dirname "$1")/resources/automation/$file"
 done
@@ -20,7 +42,7 @@ cmp electron/dist/engine.mjs "$(dirname "$1")/resources/app.asar.unpacked/electr
 "$(dirname "$1")/resources/app.asar.unpacked/electron/native/jc-image" --check
 sh scripts/jc-headless-check.sh "$1"
 LINEY_ELECTRON_SMOKE=1 LINEY_ELECTRON_SMOKE_SKIP_SHORTCUT_INPUT=1 LINEY_DISABLE_AUTO_RESTORE=1 \
-  timeout 45s xvfb-run -a "$1" > "$home/desktop.log" 2>&1 || { tail -15 "$home/desktop.log";exit 1; }
+  timeout 45s xvfb-run -a "$launcher" > "$home/desktop.log" 2>&1 || { tail -15 "$home/desktop.log";exit 1; }
 grep 'LINEY_ELECTRON_SMOKE_RESULT=' "$home/desktop.log"
 
 # Optional native Wayland login, isolated from both the user's compositor

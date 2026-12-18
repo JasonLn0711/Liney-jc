@@ -10,6 +10,8 @@ ExecCondition=/bin/sh -c '! systemctl --user is-active --quiet graphical-session
 ExecStart=%h/.local/bin/liney-jc-preview --jc-headless --ozone-platform=headless --disable-gpu
 Restart=on-failure
 RestartSec=30
+# Let Electron shut down its worker and Chromium children before forced cleanup.
+KillMode=mixed
 TimeoutStopSec=12
 
 [Install]
