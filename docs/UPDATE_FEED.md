@@ -2,6 +2,12 @@
 
 [Liney JC on GitHub](https://github.com/JasonLn0711/Liney-jc) uses `main` for development. See the [version table](../README.md#jc-versions) for user-facing changes and the [build ledger](../electron/jc-releases.json) for package numbers.
 
+## Download location on main
+
+Automatic downloads and the Save As dialog now use `liney-jc-downloads` inside the system download directory. On a default Ubuntu desktop, look in `~/Downloads/liney-jc-downloads/`. Save As lets you choose a different location. If the subfolder is unavailable or is a symbolic link, Liney JC uses the parent download directory. Existing files stay in place when you upgrade.
+
+This change follows v1.14.2. See the [folder selection logic](../electron/download-paths.mjs) and [path tests](../electron/download-paths.test.ts).
+
 ## Installation
 
 Use a reviewed JC package and its trusted SHA-256 digest. Follow the [Ubuntu installation steps](JC-AUTOMATION.md#ubuntu-升級) and [migration guide](JC-PHASE-3.md). Keep the original system keyring when moving encrypted data.
