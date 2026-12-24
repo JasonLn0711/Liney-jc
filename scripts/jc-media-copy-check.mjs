@@ -74,10 +74,14 @@ app.whenReady().then(async () => {
     switch(method) {
       case "ping": return {pong:true};
       case "capabilities": return {authenticated:true,storage:{mode:"wallet"},features:[]};
-      case "profile.get": return {mid:"self",displayName:"Fixture"};
+      case "profile.get": return {mid:"self",displayName:"Tester"};
       case "chats.list": case "chat.list": return [chat];
       case "message.history": return {messages:[],hasMore:false};
-      case "message.list": return [{id:"12346",chatId:chat.id,kind:"dm",createdTime:Date.now(),status:"sent",contentType:2,filename}];
+      case "message.list": return [
+        {id:"12340",chatId:chat.id,kind:"dm",createdTime:new Date(2026,11,24,9,0).getTime(),status:"sent",contentType:2,filename},
+        ...[1,2,3,4].map(i=>({id:String(12340+i),chatId:chat.id,kind:"dm",createdTime:new Date(2026,11,24,9,i).getTime(),
+          status:"sent",isMine:i%2===0,contentType:0,text:"Row "+i})),
+      ];
       case "preview.get": return {kind:"dm",scope:"all",unread:0,drafts:[],latest:Date.now(),
         messages:[1,2].map(contentType=>({id:String(contentType),contentType,createdTime:Date.now(),text:"",isMine:false}))};
       case "preview.media": return args.messageId==="1" ? {dataUrl:item.src} : {url:"liney-media://video/"+token};
@@ -88,7 +92,7 @@ app.whenReady().then(async () => {
 
   const js = code => wc.executeJavaScript(code);
   async function wait(test, label) {
-    for (let i=0; i<100; i++) { if (await test()) return; await delay(50); }
+    for (let i=0; i<140; i++) { if (await test()) return; await delay(50); }
     throw Error("Missing " + label + " " + await js('document.querySelector(".media-copy-notice")?.textContent ?? ""'));
   }
   const until = code => wait(() => js(code), code);
@@ -122,6 +126,38 @@ app.whenReady().then(async () => {
   await until('!!document.querySelector(".chat-item")');
   await js('document.querySelector(".chat-item").click()');
   await until('!!document.querySelector("button.video-message")');
+  // Exercise real Electron permissions. An HTTP test page with clipboard grants
+  // cannot reproduce a release after transient user activation expires.
+  const point = id => js(`(() => {
+    const r=document.querySelector('[data-copy-id="${id}"] .bubble').getBoundingClientRect();
+    return {x:Math.round(r.left+12),y:Math.round(r.top+r.height/2)};
+  })()`);
+  const mouse = (type,position) => wc.sendInputEvent({type,...position,button:"left",clickCount:1,
+    modifiers:type==="mouseUp"?[]:["leftButtonDown"]});
+  async function selectMessages(from, to) {
+    mouse("mouseDown",await point(from));
+    await until('document.querySelectorAll(".copy-selected").length===1');
+    const end = await point(to);
+    mouse("mouseMove",end);
+    await until(`document.querySelectorAll(".copy-selected").length===${Math.abs(to-from)+1}`);
+    return end;
+  }
+  await until(`document.querySelector('[data-copy-id="12344"] .bubble').getBoundingClientRect().bottom <= document.querySelector(".message-stage").getBoundingClientRect().bottom`);
+  await clipboard.writeText("sentinel");
+  const cancelled = await selectMessages(12341,12344);
+  for (const type of ["keyDown","keyUp"]) wc.sendInputEvent({type,keyCode:"Escape"});
+  mouse("mouseUp",cancelled);
+  await until('!document.querySelector(".copy-selected")');
+  const end = await selectMessages(12344,12341);
+  await until('!navigator.userActivation.isActive');
+  assert.equal(await js('document.querySelectorAll(".copy-selected").length'),4);
+  assert.equal(await clipboard.readText(), "sentinel");
+  mouse("mouseUp",end);
+  await until('!document.querySelector(".copy-selected") && !!document.querySelector(".copy-notice")');
+  const expected = [1,2,3,4].map(i=>`[2026-12-24 09:0${i}] ${i%2?"Fixture":"Tester"}: Row ${i}`).join("\n");
+  assert.equal(await clipboard.readText(),expected,"slow reverse drag must copy the full transcript in chat order");
+  assert.equal(await js('document.querySelector(".copy-notice")?.textContent'),"Copied · 4");
+  console.log("DRAG_COPY_OK", "Escape, expired activation, four ordered messages");
   await click("button.video-message");
   await until('document.activeElement?.tagName==="VIDEO" && document.activeElement.videoWidth===640');
   const digest = bytes => createHash("sha256").update(bytes).digest("hex");

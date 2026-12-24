@@ -697,12 +697,15 @@ try {
     await page.locator(".copy-selected").first().waitFor({timeout:1500});
     await page.mouse.move(...await point(to),{steps:8});
   }
+  async function releaseAndRead() {
+    await page.mouse.up();
+    await page.locator(".copy-notice").filter({hasText:/^(已複製|Copied) · \d+$/}).waitFor();
+    return clipboard();
+  }
   await drag(110,113);
   assert.equal(await page.locator(".copy-selected").count(),4);
   if(process.env.PREVIEW_CAPTURE) await page.screenshot({path:process.env.PREVIEW_CAPTURE+".copy.png"});
-  await page.mouse.up();
-  await page.locator(".copy-selected").first().waitFor({state:"hidden"});
-  const transcript=await clipboard();
+  const transcript=await releaseAndRead();
   const lines=transcript.split("\n");
   assert.equal(lines.length,4);
   assert.match(lines[0],/^\[2023-11-\d{2} \d{2}:\d{2}\] 小晴: 討論事項 11$/);
@@ -728,8 +731,7 @@ try {
   const rect=await stage.boundingBox();
   await page.mouse.move(rect.x+60,rect.y+rect.height-5);
   await page.locator('[data-copy-id="113"].copy-selected').waitFor({timeout:3500});
-  await page.mouse.up();
-  const allLines=(await clipboard()).split("\n");
+  const allLines=(await releaseAndRead()).split("\n");
   assert.equal(allLines.length,14);
   assert.match(allLines[0],/討論事項 1$/);
   assert.match(allLines.at(-1),/確認會議資料嗎？$/);
@@ -795,8 +797,7 @@ try {
     await drag(110,113);
     await page.locator(".copy-notice").filter({hasText:"4 messages"}).waitFor();
     await snap(".message-stage-wrap","copy-range");
-    await page.mouse.up();
-    const copied=await clipboard();
+    const copied=await releaseAndRead();
     assert.equal(copied.split("\n").length,4);
     console.log(copied);
     await anchor.hover();
