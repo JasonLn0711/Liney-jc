@@ -24,6 +24,7 @@ import { CONTENT_SECURITY_POLICY } from "./csp.mjs";
 import { normalizeExternalUrl } from "./external-links.mjs";
 import { autostartEntry } from "./autostart.mjs";
 import { handleLineyMediaRequest } from "./media-protocol.mjs";
+import { createMediaClipboard } from "./media-clipboard.mjs";
 import { resolveDownloadFolder, uniqueDownloadPath } from "./download-paths.mjs";
 import { assertSaveSize, sanitizeSuggestedName, savePayloadBytes } from "./save-file.mjs";
 
@@ -350,6 +351,7 @@ async function ensureEngine() {
     worker.on("message", (packet) => {
       if (engine !== worker) return;
       if (packet?.sessionUpdate) { toolSessions.update(packet.sessionUpdate); return; }
+      if (packet?.type === "auth.logged_out" || (packet?.type === "auth.persistence" && packet.mode === "locked")) mediaClipboard.clear();
       if(packet?.type==="event.message.unsent"){
         const key=packet.payload.chatId+":"+packet.payload.messageId;
         messageToasts.get(key)?.close();
@@ -434,7 +436,7 @@ function createWindow(label="main", opts={}) {
   // autoHideMenuBar still lets Alt reveal the default menu bar. Removing the
   // window menu means there is nothing for Alt to open.
   win.setMenu(null);
-  installNativeEditShortcuts(win.webContents);
+  installNativeEditShortcuts(win.webContents, mediaClipboard.cancel);
   installQuitShortcut(win.webContents, quitApp);
   if (label === "main") {
     const revoke = () => { if (windows.get("main") === win) void toolSessions.stop("REVOKED"); };
@@ -501,12 +503,15 @@ function createWindow(label="main", opts={}) {
 }
 const avatars = new Map();
 const openFiles = new Set();
+const mediaClipboard = createMediaClipboard({ clipboard, ClipboardItem, read: requestEngine });
 function releaseFiles() {
+  mediaClipboard.clear();
   avatars.clear();
   for (const item of openFiles) item.cleanup();
   openFiles.clear();
 }
 powerMonitor.on("lock-screen", releaseFiles);
+powerMonitor.on("suspend", mediaClipboard.clear);
 function isTrustedSender(event) {
   const frameUrl = event?.senderFrame?.url || "";
   return !!event?.senderFrame && event.senderFrame === event.sender?.mainFrame && isPermittedNavigation(frameUrl, devUrl);
@@ -691,6 +696,13 @@ async function runDesktopCommand(command,args={},owner=null) {
     case "open_external_url": {
       const href=normalizeExternalUrl(args.url);
       await shell.openExternal(href);return null;
+    }
+    case "copy_image":
+    case "copy_video": {
+      const viewer = command === "copy_image" && owner === windows.get("image-viewer");
+      if (!owner?.isFocused() || (!viewer && owner !== windows.get("main")) || historyLocked || suspended || resetting || switching)
+        throw new Error("Media unavailable");
+      return command === "copy_image" ? mediaClipboard.copyImage(args.data) : mediaClipboard.copyVideo(args);
     }
     case "read_clipboard_image": {
       const im=clipboard.readImage();

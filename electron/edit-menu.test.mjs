@@ -51,7 +51,8 @@ describe("Electron native Edit menu", () => {
     webContents.selectAll = () => calls.push("selectAll");
     webContents.undo = () => calls.push("undo");
     webContents.redo = () => calls.push("redo");
-    const uninstall = installNativeEditShortcuts(webContents);
+    let clipboardWrites = 0;
+    const uninstall = installNativeEditShortcuts(webContents, () => clipboardWrites++);
     const send = (input) => {
       let prevented = false;
       webContents.emit("before-input-event", { preventDefault: () => { prevented = true; } }, input);
@@ -72,6 +73,7 @@ describe("Electron native Edit menu", () => {
     expect(send({ type: "keyDown", code: "Unidentified", key: "Process", control: true })).toBe(false);
     expect(send({ type: "keyUp", code: "KeyA", key: "a", control: true })).toBe(false);
     expect(calls).toHaveLength(7);
+    expect(clipboardWrites).toBe(2);
 
     uninstall();
     expect(webContents.listenerCount("before-input-event")).toBe(0);

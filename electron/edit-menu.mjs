@@ -77,7 +77,7 @@ const EDIT_KEY_ACTIONS = new Map([
  * active keyboard layout or IME-produced character while leaving composition
  * and ordinary text input untouched.
  */
-export function installNativeEditShortcuts(webContents) {
+export function installNativeEditShortcuts(webContents, beforeClipboardWrite) {
   const onBeforeInput = (event, input) => {
     if (input.type !== "keyDown" || input.alt || (!input.control && !input.meta)) return;
     const action = input.code === "KeyZ" && input.shift
@@ -87,6 +87,7 @@ export function installNativeEditShortcuts(webContents) {
     if (input.shift && input.code !== "KeyZ") return;
     if (!action) return;
     event.preventDefault();
+    if (action === "copy" || action === "cut") beforeClipboardWrite?.();
     runEditAction(action, webContents);
   };
   webContents.on("before-input-event", onBeforeInput);
