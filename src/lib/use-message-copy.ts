@@ -3,6 +3,24 @@ import type { Chat, Message } from "../data/mock";
 import { copyText } from "./chat-history";
 import { useAppTranslation } from "./i18n";
 
+// A long drag can outlive Chromium's user activation. Start the write on hold,
+// then supply plain text on release or reject it without touching the clipboard.
+function prepareDragWrite(signal: AbortSignal) {
+  let provide!: (text: string) => void;
+  const data = new Promise<Blob>((resolve, reject) => {
+    provide = text => resolve(new Blob([text], {type: "text/plain"}));
+    signal.addEventListener("abort", () => reject(signal.reason), {once: true});
+  });
+  const write = navigator.clipboard.write([new ClipboardItem({"text/plain": data})]);
+  // Observe both promises even if permission is denied before Chromium reads the data.
+  const result = Promise.allSettled([data, write]);
+  return async (text: string) => {
+    provide(text);
+    const [, written] = await result;
+    if (written.status === "rejected") throw written.reason;
+  };
+}
+
 export function useMessageCopy(chat: Chat, messages: Message[] | undefined, self: string) {
   const { language, t } = useAppTranslation();
   const [range, setRange] = useState<[string, string] | null>(null);
@@ -17,10 +35,11 @@ export function useMessageCopy(chat: Chat, messages: Message[] | undefined, self
     setNotice("");
   }, [chat.id]);
 
-  async function write(rows: Message[], transcript: boolean) {
+  async function write(rows: Message[], commit = (text: string) => navigator.clipboard.writeText(text)) {
+    const transcript = rows.length > 1;
     const text = copyText(rows, language, chat.kind === "dm" ? chat.name : "", self, transcript);
     try {
-      await navigator.clipboard.writeText(text);
+      await commit(text);
       setNotice(t("คัดลอกแล้ว") + (transcript ? " · " + rows.length : ""));
     } catch {
       setNotice(t("คัดลอกไม่ได้"));
@@ -42,11 +61,12 @@ export function useMessageCopy(chat: Chat, messages: Message[] | undefined, self
     const { pointerId, clientX, clientY } = event;
     const controller = new AbortController();
     const options = {signal:controller.signal, capture:true};
-    let y = clientY, last = first, active = false, frame = 0;
+    let y = clientY, last = first, frame = 0;
+    let drag: ((text: string) => Promise<void>) | undefined;
     const hold = window.setTimeout(() => {
       if (!stage.isConnected || controller.signal.aborted) return;
       stage.setPointerCapture(pointerId);
-      active = true;
+      drag = prepareDragWrite(controller.signal);
       window.getSelection()?.removeAllRanges();
       setNotice("");
       setRange([first, first]);
@@ -57,7 +77,7 @@ export function useMessageCopy(chat: Chat, messages: Message[] | undefined, self
       window.clearTimeout(hold);
       cancelAnimationFrame(frame);
       if (stage.hasPointerCapture(pointerId)) stage.releasePointerCapture(pointerId);
-      if (active) setRange(null);
+      if (drag) setRange(null);
       cancel.current = null;
     }
     cancel.current = stop;
@@ -82,7 +102,7 @@ export function useMessageCopy(chat: Chat, messages: Message[] | undefined, self
       if (e.buttons !== 1) return stop();
       y = e.clientY;
       // Leave immediate drags to native text selection.
-      if (!active) {
+      if (!drag) {
         if (Math.hypot(e.clientX - clientX, y - clientY) > 5) stop();
         return;
       }
@@ -92,12 +112,12 @@ export function useMessageCopy(chat: Chat, messages: Message[] | undefined, self
     }, options);
     window.addEventListener("pointerup", e => {
       if (e.pointerId !== pointerId) return;
-      stop();
-      if (!active || first === last || e.button !== 0) return;
+      if (!drag || first === last || e.button !== 0) return stop();
       const rows = latest.current ?? [];
       const a = rows.findIndex(m => m.id === first);
       const b = rows.findIndex(m => m.id === last);
-      if (a >= 0 && b >= 0) void write(rows.slice(Math.min(a,b), Math.max(a,b)+1), true);
+      if (a >= 0 && b >= 0) void write(rows.slice(Math.min(a,b), Math.max(a,b)+1), drag);
+      stop();
     }, options);
     window.addEventListener("keydown", e => { if (e.key === "Escape") stop(); }, options);
     window.addEventListener("blur", stop, {signal:controller.signal});
@@ -108,7 +128,7 @@ export function useMessageCopy(chat: Chat, messages: Message[] | undefined, self
   const a = range ? messages?.findIndex(m => m.id === range[0]) ?? -1 : -1;
   const b = range ? messages?.findIndex(m => m.id === range[1]) ?? -1 : -1;
   return {
-    start, single: (message: Message) => write([message], false),
+    start, single: (message: Message) => write([message]),
     selected: (i: number) => a >= 0 && b >= 0 && i >= Math.min(a,b) && i <= Math.max(a,b),
     dragging: !!range,
     notice: !range ? notice : a === b ? t("ลากเพื่อเลือกข้อความ") :
