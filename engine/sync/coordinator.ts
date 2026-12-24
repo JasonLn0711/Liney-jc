@@ -47,6 +47,25 @@ export class SyncCoordinator {
     },
   ) {}
 
+  private reactionQueue = new Map<string, () => Promise<void>>();
+  private reactionTimer?: ReturnType<typeof setTimeout>;
+
+  // One bounded snapshot per room, including when a burst arrives on both transports.
+  queueReactionRefresh(key: string, read: () => Promise<void>) {
+    if (!this.reactionQueue.has(key) && this.reactionQueue.size >= 16) return;
+    this.reactionQueue.set(key, read);
+    if (this.reactionTimer) return;
+    const drain = async () => {
+      const entry = this.reactionQueue.entries().next().value;
+      if (entry) {
+        this.reactionQueue.delete(entry[0]);
+        try { await entry[1](); } catch { /* Keep cached reactions while offline. */ }
+      }
+      this.reactionTimer = this.reactionQueue.size ? setTimeout(drain, 350) : undefined;
+    };
+    this.reactionTimer = setTimeout(drain, 350);
+  }
+
   status() {
     return {
       generation: this.generation,
@@ -57,6 +76,7 @@ export class SyncCoordinator {
   }
 
   cancel() {
+    this.reactionQueue.clear();
     this.generation += 1;
     this.promise = null;
     this.database.setSyncState(this.accountId, {

@@ -87,6 +87,8 @@ import {
 import { flexAltText, parseFlexMessage } from "./flex";
 import { parseRichMessage } from "./rich";
 import { chatEventMids, chatEventText, parseChatEvent } from "./chat-event";
+import { changeReaction } from "../src/lib/message-presentation";
+import { REACTION_CODES, reactionTypeCode, reactionSummaries, squareReactionSummaries, talkReactionEvent } from "./linejs/reactions";
 import { isLikelyBotChat } from "../src/lib/chat-bot";
 import { richAssetAuthHeaders } from "./rich-asset";
 import { callHistoryPreview, parseCallHistory } from "./call-history";
@@ -978,95 +980,8 @@ function contentTypeCode(value: unknown): number {
   return names[String(value ?? "NONE").toUpperCase()] ?? 0;
 }
 
-const REACTION_CODES: Record<string, number> = {
-  UNDO: 1,
-  NICE: 2,
-  LOVE: 3,
-  FUN: 4,
-  AMAZING: 5,
-  SAD: 6,
-  OMG: 7,
-};
-
-function reactionTypeCode(value: unknown): number {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  const text = String(value ?? "").trim();
-  if (/^\d+$/.test(text)) return Number(text);
-  return REACTION_CODES[text.toUpperCase()] ?? 0;
-}
-
-function reactionSummaries(rawReactions: unknown, selfMid = ""): Array<{ type: number; count: number; mine?: boolean }> {
-  const counts = new Map<number, { count: number; mine: boolean }>();
-  for (const raw of Array.isArray(rawReactions) ? rawReactions : []) {
-    const value = raw && typeof raw === "object" ? raw as Record<string, any> : {};
-    const type = reactionTypeCode(
-      value.reactionType?.predefinedReactionType
-        ?? value.reactionType
-        ?? value.type,
-    );
-    if (type < 2 || type > 7) continue;
-    const current = counts.get(type) ?? { count: 0, mine: false };
-    current.count += 1;
-    const reactor = midString(value.fromUserMid ?? value.from ?? value.reactor?.mid);
-    current.mine = current.mine || Boolean(selfMid && reactor && reactor === selfMid);
-    counts.set(type, current);
-  }
-  return [...counts.entries()]
-    .sort(([left], [right]) => left - right)
-    .map(([type, value]) => ({ type, count: value.count, ...(value.mine ? { mine: true } : {}) }));
-}
-
-function squareReactionSummaries(status: unknown, selfMid = ""): Array<{ type: number; count: number; mine?: boolean }> {
-  if (!status || typeof status !== "object") return [];
-  const value = status as Record<string, any>;
-  const counts = value.countByReactionType;
-  const mineType = reactionTypeCode(value.myReaction?.type);
-  return (counts && typeof counts === "object" ? Object.entries(counts) : [])
-    .map(([type, count]) => ({
-      type: reactionTypeCode(type),
-      count: Number(count),
-    }))
-    .filter((item) => item.type >= 2 && item.type <= 7 && item.count > 0)
-    .sort((left, right) => left.type - right.type)
-    .map((item) => ({
-      ...item,
-      ...(item.type === mineType || (selfMid && value.myReaction?.reactor?.mid === selfMid && item.type === mineType)
-        ? { mine: true }
-        : {}),
-    }));
-}
-
 function relatedMessageId(raw: any): string | undefined {
   return LineJsAdapter.replyTargetMessageId(raw);
-}
-
-function applyReactionToSummaries(rawReactions: unknown, type: number): Array<{ type: number; count: number; mine?: boolean }> {
-  const current = Array.isArray(rawReactions)
-    ? rawReactions
-      .map((item: any) => ({
-        type: reactionTypeCode(item?.type),
-        count: Math.max(0, Number(item?.count ?? 0)),
-        mine: Boolean(item?.mine),
-      }))
-      .filter((item) => item.type >= 2 && item.type <= 7 && item.count > 0)
-    : [];
-  const previous = current.find((item) => item.mine);
-  if (type === REACTION_CODES.UNDO) {
-    if (previous) previous.count -= 1;
-  } else if (type >= 2 && type <= 7) {
-    if (previous && previous.type !== type) previous.count -= 1;
-    const next = current.find((item) => item.type === type);
-    if (next) {
-      if (!previous || previous.type !== type) next.count += 1;
-      next.mine = true;
-    } else {
-      current.push({ type, count: 1, mine: true });
-    }
-  }
-  return current
-    .filter((item) => item.count > 0)
-    .sort((left, right) => left.type - right.type)
-    .map((item) => ({ type: item.type, count: item.count, ...(item.mine ? { mine: true } : {}) }));
 }
 
 type MediaObjectType = "image" | "video" | "audio" | "file";
@@ -3181,7 +3096,6 @@ async function fetchOpenChatMessagesNormalized(chatId: string, limit: number): P
   if (!client) throw new Error("not authenticated");
   const source = client;
   const collected: any[] = [];
-  const selfMid = midString(LineJsAdapter.profileMid(client));
   let syncToken: string | undefined;
   for (let page = 0; page < 6 && collected.length < limit; page++) {
     const response: any = await LineJsAdapter.fetchSquareChatEvents(client, {
@@ -3215,7 +3129,7 @@ async function fetchOpenChatMessagesNormalized(chatId: string, limit: number): P
         filename: mediaFilename(message),
         stickerUrl: contentType === 7 ? stickerUrlFromRaw(message) : undefined,
         flex: contentType === 22 ? parseFlexMessage(message) : undefined,
-        reactions: squareReactionSummaries(payload?.messageReactionStatus, selfMid),
+        reactions: squareReactionSummaries(payload?.messageReactionStatus),
         replyToId: relatedMessageId(message),
         forwarded: LineJsAdapter.isForwardedMessage(message) || undefined,
         rich,
@@ -3388,7 +3302,7 @@ async function fetchTalkMessagesNormalized(
             flex: message?.flex ?? previous?.flex,
             call: message?.call ?? previous?.call,
             stickerUrl: message?.stickerUrl ?? previous?.stickerUrl,
-            reactions: message?.reactions ?? previous?.reactions,
+            raw: { ...previous?.raw, ...message?.raw, reactions: previous?.raw?.reactions ?? message?.raw?.reactions },
           });
         }
       }
@@ -3486,7 +3400,7 @@ function squareHistoryItem(event: any, chatId: string, selfMid: string): any | n
     durationMs: contentType === 2 ? mediaDurationMs(message) : undefined,
     stickerUrl: contentType === 7 ? stickerUrlFromRaw(message) : undefined,
     flex: contentType === 22 ? parseFlexMessage(message) : undefined,
-    reactions: squareReactionSummaries(envelope.reactionStatus, selfMid),
+    reactions: squareReactionSummaries(envelope.reactionStatus),
     replyToId: relatedMessageId(message),
     forwarded: LineJsAdapter.isForwardedMessage(message) || undefined,
     rich,
@@ -3929,6 +3843,7 @@ function enrichCachedMessagesInBackground(
   trimMapOldest(messageCacheEnrichedAt, 128);
 
   const task = (async () => {
+    refreshReactions(chatId, openchat);
     const enriched = openchat ? messages : await enrichStoredTalkSenders(messages);
     await recoverMissingStickerMetadata(chatId, openchat, enriched, limit);
   })()
@@ -4329,29 +4244,44 @@ function operationTalkChatId(operation: any, isMine: boolean): string {
   return "";
 }
 
-function talkOperationReaction(operation: any): number {
-  const reactions = operation?.message?.reactions;
-  const last = Array.isArray(reactions) ? reactions.at(-1) : undefined;
-  return reactionTypeCode(
-    last?.reactionType?.predefinedReactionType
-      ?? last?.reactionType
-      ?? operation?.reactionType
-      ?? operation?.param3,
-  );
+function persistReactionEvent(
+  chatId: string, messageId: string, source: "talk" | "openchat",
+  snapshot: ReturnType<typeof reactionSummaries>, type = 0, mine = false, requestedAt = Infinity,
+) {
+  if (!chatId || !messageId || (!snapshot && !type)) return;
+  const stored = database.reactionState(ACCOUNT_ID, chatId, messageId);
+  if (!stored || stored.updatedAt > requestedAt || (stored.kind === "openchat") !== (source === "openchat")) return;
+  const current = stored.reactions;
+  const reactions = snapshot ?? changeReaction(current, type, mine);
+  if (JSON.stringify(current) !== JSON.stringify(reactions)) {
+    database.updateMessageReactions(ACCOUNT_ID, chatId, messageId, reactions);
+    const key = source + ":" + chatId;
+    preSyncedMessages.delete(key);
+    liveMessageOverlayKeys.add(key);
+    emit({ type: "event.message.reaction", source, chatId, messageId: stored.id, reactions });
+  }
+  return reactions;
 }
 
-function persistReactionEvent(
-  chatId: string,
-  kind: "dm" | "group" | "openchat",
-  messageId: string,
-  reaction: number,
-  source: "talk" | "openchat",
-): void {
-  if (!chatId || !messageId || reaction < 1 || reaction > 7) return;
-  const stored = database.getMessage(ACCOUNT_ID, chatId, messageId);
-  const reactions = applyReactionToSummaries(stored?.reactions, reaction);
-  database.updateMessageReactions(ACCOUNT_ID, chatId, messageId, reactions);
-  emit({ type: "event.message.reaction", source, chatId, messageId, reactions });
+function refreshReactions(chatId: string, square: boolean) {
+  const session = client, account = ACCOUNT_ID;
+  if (!session || !chatId || chatId === LINE_SYSTEM_ACCOUNT_MID) return;
+  const source = square ? "openchat" : "talk";
+  getSyncCoordinator().queueReactionRefresh(source + ":" + chatId, async () => {
+    if (session !== client || ACCOUNT_ID !== account) return;
+    const requestedAt = Date.now();
+    const rows = square
+      ? (await LineJsAdapter.fetchSquareChatEvents(session, { squareChatMid: chatId, limit: 100, direction: "FORWARD" }))?.events
+      : await LineJsAdapter.getRecentMessages(session, { messageBoxId: chatId, messagesCount: 100 });
+    if (session !== client || ACCOUNT_ID !== account || !Array.isArray(rows)) return;
+    const self = midString(LineJsAdapter.profileMid(session));
+    for (const row of rows) {
+      const envelope = square ? squareEventEnvelope(row) : null;
+      const snapshot = square ? squareReactionSummaries(envelope?.reactionStatus) : reactionSummaries(row?.reactions, self);
+      const id = String((square ? envelope?.message.id : row?.id) ?? "");
+      if (snapshot && id) persistReactionEvent(chatId, id, source, snapshot, 0, false, requestedAt);
+    }
+  });
 }
 
 async function handleTalkMessage(next: LineClient, message: any, rawOverride?: any, eventKind: "message" | "edit" | "recover" = "message", liveReceive = false): Promise<void> {
@@ -4414,7 +4344,7 @@ async function handleTalkMessage(next: LineClient, message: any, rawOverride?: a
     filename: mediaFilename(raw),
     stickerUrl: contentType === 7 ? stickerUrlFromRaw(raw) : undefined,
     flex: contentType === 22 ? parseFlexMessage(raw) : undefined,
-    reactions: reactionSummaries(raw?.reactions, midString(LineJsAdapter.profileMid(next))),
+    reactions: raw?.reactions?.length ? reactionSummaries(raw.reactions, midString(LineJsAdapter.profileMid(next))) : undefined,
     replyToId: relatedMessageId(raw),
     forwarded: LineJsAdapter.isForwardedMessage(raw) || undefined,
     rich,
@@ -4506,7 +4436,6 @@ async function handleSquareMessage(
   const rich = contentType === 17 ? parseRichMessage(raw) : undefined;
   const from = midString(envelope?.from) || midString(raw?.from) || midString(message?.from);
   const to = midString(envelope?.to) || midString(raw?.to) || midString(message?.to);
-  const selfMid = midString(LineJsAdapter.profileMid(next));
   const isMine = isMineOverride ?? Boolean(to && raw.id && database.getMessage(ACCOUNT_ID, to, String(raw.id))?.isMine);
   const sender = isMine
     ? null
@@ -4531,7 +4460,7 @@ async function handleSquareMessage(
     filename: mediaFilename(raw),
     stickerUrl: contentType === 7 ? stickerUrlFromRaw(raw) : undefined,
     flex: contentType === 22 ? parseFlexMessage(raw) : undefined,
-    reactions: squareReactionSummaries(reactionStatus ?? envelope?.messageReactionStatus ?? raw?.messageReactionStatus, selfMid),
+    reactions: squareReactionSummaries(reactionStatus ?? envelope?.messageReactionStatus ?? raw?.messageReactionStatus),
     replyToId: relatedMessageId(raw),
     forwarded: LineJsAdapter.isForwardedMessage(raw) || undefined,
     rich,
@@ -4643,9 +4572,16 @@ async function handleTalkOperation(next: LineClient, operation: any): Promise<vo
     return;
   }
   if (["SEND_REACTION", "NOTIFIED_SEND_REACTION", "NOTIFIED_GCS_REACTION"].includes(type)) {
-    const messageId = operationMessageId(operation);
-    const chatId = operationTalkChatId(operation, type === "SEND_REACTION");
-    persistReactionEvent(chatId, chatKindFor(chatId, false), messageId, talkOperationReaction(operation), "talk");
+    const self = midString(LineJsAdapter.profileMid(next));
+    const event = talkReactionEvent(operation, self);
+    // A notification can identify the reactor rather than the original DM peer.
+    const target = event.messageId && database.getMessageSource(ACCOUNT_ID, event.messageId);
+    if (target && target.kind === "openchat") return;
+    const chatId = target ? target.chatId : canonicalTalkIdentityMid(event.room || "");
+    if (!chatId || (!target && !/^[ucr][a-f0-9]{32}$/i.test(chatId))) return;
+    const snapshot = event.type && !event.snapshot?.length ? undefined : event.snapshot;
+    persistReactionEvent(chatId, event.messageId, "talk", snapshot, event.type, type === "SEND_REACTION");
+    if (!snapshot?.length) refreshReactions(chatId, false);
     return;
   }
   if (["DESTROY_MESSAGE", "NOTIFIED_DESTROY_MESSAGE"].includes(type)) {
@@ -4751,7 +4687,9 @@ async function handleSquareOperation(next: LineClient, operation: any): Promise<
       : payload?.notificationMessageReaction;
     const chatId = String(event?.squareChatMid ?? event?.chatMid ?? "").trim();
     const messageId = String(event?.messageId ?? "").trim();
-    persistReactionEvent(chatId, "openchat", messageId, reactionTypeCode(event?.type), "openchat");
+    const snapshot = squareReactionSummaries(event?.messageReactionStatus);
+    persistReactionEvent(chatId, messageId, "openchat", snapshot, reactionTypeCode(event?.type));
+    if (!snapshot) refreshReactions(chatId, true);
     return;
   }
   const envelope = payload?.notificationMessage ?? payload?.sendMessage ?? payload?.receiveMessage;
@@ -6348,6 +6286,7 @@ async function reactToMessage(
   reactionInput: unknown,
 ): Promise<unknown> {
   if (!client) throw new Error("not authenticated");
+  const session = client;
   const reaction = requireReactionType(reactionInput);
   const numericId = requireMessageId(messageId, kind);
   let result: any;
@@ -6374,24 +6313,9 @@ async function reactToMessage(
     });
   }
 
-  const stored = database.getMessage(ACCOUNT_ID, chatId, numericId);
-  const hasAuthoritativeStatus = kind === "openchat"
-    && result?.status
-    && typeof result.status === "object";
-  const authoritative = hasAuthoritativeStatus
-    ? squareReactionSummaries(result.status, midString(LineJsAdapter.profileMid(client)))
-    : [];
-  const reactions = hasAuthoritativeStatus
-    ? authoritative
-    : applyReactionToSummaries(stored?.reactions, reaction);
-  database.updateMessageReactions(ACCOUNT_ID, chatId, numericId, reactions);
-  emit({
-    type: "event.message.reaction",
-    source: kind === "openchat" ? "openchat" : "talk",
-    chatId,
-    messageId: numericId,
-    reactions,
-  });
+  if (session !== client) throw Error("Account changed");
+  const reactions = persistReactionEvent(chatId, numericId, kind === "openchat" ? "openchat" : "talk",
+    kind === "openchat" ? squareReactionSummaries(result?.status) : undefined, reaction, true);
   return { chatId, messageId: numericId, reaction, reactions, server: normalize(result) };
 }
 

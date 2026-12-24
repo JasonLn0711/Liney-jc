@@ -1128,10 +1128,24 @@ export class LineyDatabase {
       .run(status ?? "sent", Date.now(), accountId, chatId, id);
   }
 
+  reactionState(account: string, chatId: string, id: string) {
+    // Snapshot refreshes should never load message text or binary envelopes.
+    const row = this.db.query(`
+      SELECT id,kind,reactions_json,updated_at FROM messages m
+      WHERE account_id=? AND chat_id=? AND (id=? OR server_id=?) AND unsent=0
+        AND NOT EXISTS (SELECT 1 FROM hidden_messages h WHERE h.account_id=m.account_id
+          AND h.chat_id=m.chat_id AND h.kind=m.kind AND h.message_id=m.id)
+      LIMIT 1
+    `).get(account, chatId, id, id);
+    if (!row) return;
+    const reactions = fromJson(row.reactions_json);
+    return { id: row.id, kind: row.kind, reactions: Array.isArray(reactions) ? reactions : [], updatedAt: row.updated_at };
+  }
+
   updateMessageReactions(accountId: string, chatId: string, id: string, reactions: unknown): void {
     this.db.query(`
       UPDATE messages SET reactions_json = ?, updated_at = ?
-      WHERE account_id = ? AND chat_id = ? AND (id = ? OR server_id = ?)
+      WHERE account_id = ? AND chat_id = ? AND unsent=0 AND (id = ? OR server_id = ?)
     `).run(asJson(reactions), Date.now(), accountId, chatId, id, id);
   }
 

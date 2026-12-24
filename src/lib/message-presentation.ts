@@ -1,3 +1,25 @@
+import type { MessageReaction } from "../data/mock";
+
+export function changeReaction(current: MessageReaction[] | undefined, type: number, mine: boolean): MessageReaction[] {
+  const next = (current ?? []).map(item => ({ ...item }));
+  if (mine) {
+    for (const item of next) {
+      if (item.mine) item.count--;
+      delete item.mine;
+    }
+  }
+  if (type >= 2 && type <= 7) {
+    let selected = next.find(item => item.type === type);
+    if (!selected) {
+      selected = { type, count: 0 };
+      next.push(selected);
+    }
+    selected.count++;
+    if (mine) selected.mine = true;
+  }
+  return next.filter(item => item.count > 0).sort((a, b) => a.type - b.type);
+}
+
 export function quotePreview(message: MessagePreviewLike & { filename?: string }) {
   return message.filename || liveMessagePreview(message.contentType === 1 ? { contentType: 1 } : message);
 }

@@ -368,14 +368,20 @@ button { border: 0; background: none; cursor: pointer; }
   font-size: 12px; line-height: 1.4; transition: background-color .15s ease;
 }
 .reply-reference:hover { background: var(--green-soft); }
-.reply-reference:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.reply-reference:focus-visible, .reaction-pill:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .reply-reference > svg { flex: none; margin-top: 1px; color: var(--green-strong); }
 .reply-reference > span { min-width: 0; display: grid; gap: 2px; }
 .reply-reference strong { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reply-reference span span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 
+.reaction-pill {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 8px;
+  border-radius: 99px; background: var(--panel); border: 1px solid var(--border-strong);
+  color: var(--text); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums;
+  white-space: nowrap; cursor: pointer;
+}
+.reaction-pill span { font-size: 15px; line-height: 1; }
 .bubble-unsent { display: flex; align-items: center; gap: 7px; color: var(--muted); font-style: italic; background: var(--panel-3) !important; border-style: dashed; }
-.reaction-pill { padding: 2px 7px; border-radius: 99px; background: var(--panel); border: 1px solid var(--border); color: var(--muted); font-size: 13px; box-shadow: 0 2px 6px rgba(30,40,50,.04); cursor: pointer; }
 .reaction-pill:hover, .reaction-pill.active { color: var(--text); border-color: color-mix(in srgb, var(--green) 52%, var(--border)); background: var(--green-soft); }
 .photo-card { position: relative; width: 280px; height: 190px; overflow: hidden; border-radius: 18px; background: linear-gradient(145deg, #d4aa78, #f2dfc4 55%, #c98f5d); box-shadow: var(--soft-shadow); border: 1px solid rgba(255,255,255,.4); }
 .photo-card::before { content:""; position: absolute; inset: 0; background: linear-gradient(115deg, rgba(255,255,255,.23), transparent 45%), radial-gradient(circle at 80% 20%, rgba(255,255,255,.4), transparent 25%); }

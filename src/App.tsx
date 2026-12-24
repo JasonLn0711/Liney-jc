@@ -95,7 +95,7 @@ import { ForwardModal } from "./components/ForwardModal";
 import { ImageViewerOverlay } from "./components/ImageViewerOverlay";
 import { EngineRequestError, lineyEngine } from "./lib/engine";
 import { type AppLanguage, getLocaleTag, LanguageProvider, translateChatEvent, translateDisplayText, translateText, useAppTranslation } from "./lib/i18n";
-import { quotePreview, callMessagePreview, isForwardableMessage, liveMessagePreview, notificationSenderName, officialLineMessageUrl } from "./lib/message-presentation";
+import { changeReaction, quotePreview, callMessagePreview, isForwardableMessage, liveMessagePreview, notificationSenderName, officialLineMessageUrl } from "./lib/message-presentation";
 import { notificationAvatarUrl, prepareNotificationArtwork } from "./lib/notification-avatar";
 import { chooseCallInput, chooseCallOutput } from "./lib/call-output";
 import { isLikelyBotChat } from "./lib/chat-bot";
@@ -305,23 +305,6 @@ const reactionOptions = [
   { type: 7, emoji: "😮", label: "OMG" },
 ] as const;
 
-function optimisticReactions(reactions: Message["reactions"], type: number): Message["reactions"] {
-  const next = (reactions ?? []).map((item) => ({ ...item }));
-  const previous = next.find((item) => item.mine);
-  if (type === 1) {
-    if (previous) previous.count -= 1;
-  } else {
-    if (previous && previous.type !== type) previous.count -= 1;
-    const selected = next.find((item) => item.type === type);
-    if (selected) {
-      if (!previous || previous.type !== type) selected.count += 1;
-      selected.mine = true;
-    } else {
-      next.push({ type, count: 1, mine: true });
-    }
-  }
-  return next.filter((item) => item.count > 0).sort((left, right) => left.type - right.type);
-}
 type AppSettings = {
   language: AppLanguage;
   startup: boolean;
@@ -1620,11 +1603,9 @@ function MainApp() {
         const chatId = String(event.chatId ?? "").trim();
         const messageId = String(event.messageId ?? "").trim();
         const reactions = Array.isArray(event.reactions) ? event.reactions as Message["reactions"] : undefined;
-        if (chatId && messageId) {
-          setMessageMap((current) => ({
-            ...current,
-            [chatId]: (current[chatId] ?? []).map((item) => item.id === messageId ? { ...item, reactions } : item),
-          }));
+        if (chatId && messageId && reactions && getTimelineRooms()[chatId]) {
+          updateTimelineRoom(chatId, items => items.map(item =>
+            item.id === messageId && !item.unsent ? { ...item, reactions } : item));
         }
       }
       if (event.type === "event.message.read") {
@@ -1876,7 +1857,7 @@ function MainApp() {
           setMessageMap((current) => {
             const existing = current[chatId] ?? [];
             const serverIndex = existing.findIndex(item => item.id === serverMessageId);
-            if (serverIndex >= 0 && (eventSource === "openchat" || raw.replyTo)) {
+            if (serverIndex >= 0 && (eventSource === "openchat" || raw.reactions || raw.replyTo)) {
               const currentItem = existing[serverIndex];
               if (currentItem.unsent) return current;
               const next = [...existing];
@@ -2613,6 +2594,7 @@ function MainApp() {
     // history request while cached UI selection still changes immediately.
     const timer = window.setTimeout(() => {
       if (!isCurrentLoad()) return;
+      const beforeLoad = new Map(getTimelineRooms()[chat.id]?.map(item => [item.id, item]));
       void lineyEngine
       .request<LiveMessageResult[]>("message.list", {
         chatId: chat.id,
@@ -2737,6 +2719,10 @@ function MainApp() {
           const mapped = snapshot.map((item) => {
             const previous = previousById.get(item.id);
             if(previous?.unsent)return previous;
+            // A reaction push can overtake the room snapshot.
+            if (!item.unsent && previous?.reactions && (!item.reactions || previous.reactions !== beforeLoad.get(item.id)?.reactions)) {
+              item.reactions = previous.reactions;
+            }
             if (previous?.localId) item = { ...item, localId: previous.localId };
             const keepImage = !item.unsent && Boolean(previous?.image)
               && (chat.kind !== "openchat" || settingsRef.current.autoMedia);
@@ -3549,7 +3535,7 @@ function MainApp() {
     setMessageMap((current) => ({
       ...current,
       [chatId]: (current[chatId] ?? []).map((item) => item.id === message.id
-        ? { ...item, reactions: optimisticReactions(previous, effectiveType) }
+        ? { ...item, reactions: changeReaction(previous, effectiveType, true) }
         : item),
     }));
     try {
@@ -6909,7 +6895,7 @@ function Conversation({
                   </div>
                   <div className="message-meta">
                     {message.reaction && <button className="reaction-pill">{message.reaction}</button>}
-                    {message.reactions?.map((reaction) => {
+                    {!message.unsent && message.reactions?.map((reaction) => {
                       const option = reactionOptions.find((item) => item.type === reaction.type);
                       const label = t(option?.label ?? "รีแอคชั่น");
                       return (
@@ -6922,7 +6908,7 @@ function Conversation({
                           aria-pressed={!!reaction.mine}
                           onClick={() => showReactions(message.id)}
                         >
-                          {option?.emoji || label} {reaction.count}
+                          <span aria-hidden="true">{option?.emoji || label}</span> {reaction.count}
                         </button>
                       );
                     })}

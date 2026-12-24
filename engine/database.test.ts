@@ -10,6 +10,23 @@ class LineyDatabase extends BaseDatabase {
 }
 
 describe("LineyDatabase", () => {
+  test("reaction snapshots only reach the selected account and visible messages", () => {
+    const db = new LineyDatabase(join(mkdtempSync(join(tmpdir(), "liney-reaction-test-")), "liney.sqlite"));
+    try {
+      db.upsertMessage("a", { id: "local", chatId: "dm", kind: "dm", isMine: false, createdTime: 1 }, "123");
+      const reactions = [{ type: 3, count: 2 }];
+      db.updateMessageReactions("a", "dm", "123", reactions);
+      expect(db.reactionState("a", "dm", "123")).toMatchObject({ id: "local", reactions });
+      expect(db.reactionState("b", "dm", "123")).toBeUndefined();
+      expect(db.reactionState("a", "other", "123")).toBeUndefined();
+      db.markMessageUnsent("a", "dm", "123");
+      expect(db.reactionState("a", "dm", "123")).toBeUndefined();
+      db.upsertMessage("a", { id: "124", chatId: "dm", kind: "dm", isMine: true, createdTime: 2 });
+      db.hideMessageForMe("a", "dm", "dm", "124");
+      expect(db.reactionState("a", "dm", "124")).toBeUndefined();
+    } finally { db.close(); }
+  });
+
   test("repairs old Flex previews from the latest non-hidden message only", () => {
     const root = mkdtempSync(join(tmpdir(), "liney-flex-preview-test-"));
     const db = new LineyDatabase(join(root, "liney.sqlite"));
