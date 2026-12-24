@@ -2,6 +2,16 @@
 
 Find your version under **Settings → About**. Each entry pairs the original feature description with the date, package number and engineering summary from the [build ledger](../electron/jc-releases.json). Dates refer to local builds. [Update availability](UPDATE_FEED.md) depends on the release channel.
 
+<a id="jc-115"></a>
+
+## v1.15.0 · [Frequent chats, quotes and reactions](../README.md#chat-shortcuts)
+
+2026-12-24 · `1.3.25-jc.19` · [Local Preview](UPDATE_FEED.md#local-jc-115)
+
+Chats shows up to four conversations ranked by your confirmed sends over a rolling 72 hours. Direct messages, group chats and enabled OpenChats compete for the same slots. Groups need at least two joined members. Pins survive promotion and reappear when the chat leaves the row.
+
+Quoted replies show the original author and a short preview. Click to locate the original, including on the last available history page. Reaction counts distinguish your selection from reactions received on anyone’s messages. [Rules and verification](JC-1.15.md#checks)
+
 ## v1.14.2 · OpenChat delivery
 
 2026-12-18 · `1.3.25-jc.18`

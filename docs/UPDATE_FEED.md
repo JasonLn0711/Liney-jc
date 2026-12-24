@@ -8,6 +8,14 @@ Automatic downloads and the Save As dialog now use `liney-jc-downloads` inside t
 
 This change follows v1.14.2. See the [folder selection logic](../electron/download-paths.mjs) and [path tests](../electron/download-paths.test.ts).
 
+<a id="local-jc-115"></a>
+
+## v1.15.0 local Preview
+
+The [four chat shortcuts, quoted replies and reactions](JC-1.15.md) are in local build `1.3.25-jc.19` for Ubuntu amd64. It includes the download folder change above. The [v1.14.2 package](#v1141-preview) remains the downloadable Preview. The local build has no public package or signed update feed.
+
+The [upgrade and rollback check](../scripts/jc-upgrade-check.py) exercised jc.18 → jc.19 → jc.18 → jc.19 with a disposable profile. The [switch supervisor](../scripts/jc-switch.py) verifies a database snapshot before changing the active version. Retain the original keyring and use the [recovery guide](JC-1.14.md) if a switch is interrupted.
+
 ## Installation
 
 Use a reviewed JC package and its trusted SHA-256 digest. Follow the [Ubuntu installation steps](JC-AUTOMATION.md#ubuntu-升級) and [migration guide](JC-PHASE-3.md). Keep the original system keyring when moving encrypted data.

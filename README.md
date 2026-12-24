@@ -4,7 +4,21 @@
 
 An unofficial LINE desktop client for Ubuntu. Preview messages before marking them read, find saved originals after a recall, and review replies drafted by a local agent.
 
-**Preview** [v1.14.2](https://github.com/JasonLn0711/Liney-jc/releases/tag/v1.3.25-jc.18)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
+**Local Preview** [v1.15.0](#chat-shortcuts)　·　**Download** [v1.14.2](https://github.com/JasonLn0711/Liney-jc/releases/tag/v1.3.25-jc.18)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
+
+<a id="chat-shortcuts"></a>
+
+## v1.15.0 · Find frequent chats and follow replies
+
+In **Chats → All**, the four conversations you sent the most messages to over the last 72 hours appear above your pins. Direct chats and groups share the same ranking. Groups with only you are excluded. Hover over a photo to see your sent count. The badge shows unread messages.
+
+<img src="docs/images/jc-chat-shortcuts.png" width="880" alt="Four chat shortcuts above the pinned list. Mia’s reply quotes Sam’s question, with reaction counts beneath the original messages.">
+
+*In this example with simulated chats, Hiking Group is fourth with two unread messages. Click the quote in Mia’s reply to jump to Sam’s question.*
+
+A pinned chat keeps its pin while it appears in the row. When it drops out of the top four, it returns to the pinned list. Reactions appear under your messages and other people’s messages. A green outline marks your own reaction.
+
+[Ranking and reply behavior](docs/JC-1.15.md#ranking) · [Local build and download status](docs/UPDATE_FEED.md#local-jc-115)
 
 ## v1.14.2 · OpenChat delivery and read counts
 
@@ -71,10 +85,11 @@ The same four messages paste with local timestamps and sender names.
 
 ## JC versions
 
-Find your version in **Settings → About**. [Browse all 18 releases with dates, build numbers and detailed notes](docs/JC-VERSIONS.md).
+Find your version in **Settings → About**. [Browse all 19 builds with dates, package numbers and detailed notes](docs/JC-VERSIONS.md).
 
 | Version | Feature | What changed for you |
 | --- | --- | --- |
+| **v1.15.0** | [Frequent chats and replies](docs/JC-VERSIONS.md#jc-115) | Open up to four chats, follow quoted originals and see reaction counts. Local Preview. |
 | **v1.14.2** | [OpenChat delivery](docs/JC-VERSIONS.md#v1142--openchat-delivery) | Keep confirmed sends together and show available read counts. |
 | **v1.14.1** | [Desktop startup](docs/UPDATE_FEED.md#v1141-preview) | Recover when graphical login skips the pre-login handoff. |
 | **v1.14.0** | [Preview updates](docs/UPDATE_FEED.md) | Check for signed releases, approve a restart and keep your profile. The public feed awaits activation. |
@@ -106,7 +121,7 @@ Read the [full version history](docs/JC-VERSIONS.md) or check the [build ledger]
 
 Hover over a message. Choose **Reply** (curved arrow) to quote it in the same chat or **Forward** (three connected dots) to choose recipients. On your own messages, choose red **Unsend** and confirm to recall the message. Choose **More → Delete for me** to remove only your copy.
 
-The five shortcuts rank friends by your share of messages exchanged over the past 72 hours. Selected names and photos stay visible as you search. When a photo is unavailable, initials take its place.
+The **Forward** dialog ranks up to five friends by your share of messages exchanged over the past 72 hours. The [four shortcuts in Chats](#chat-shortcuts) use the number you sent. Selected names and photos stay visible as you search. When a photo is unavailable, initials take its place.
 
 <img src="docs/images/jc-recipients.png" width="380" alt="Forward dialog with Emil and Casey checked in the shortcuts and listed below the search field.">
 
