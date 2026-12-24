@@ -75,12 +75,13 @@ probe = r"""
             const result=await js('window.lineyDesktop.request("localhistory.get",{chatId:"room",id:"123"})');
             if(result.versions[0].body!=="offline upgrade")throw Error("Lost data on rollback");
           }
-          if(action==="new" && jcVersion.startsWith("1.14.")){
+          const [major,minor,patch]=jcVersion.split(".").map(Number);
+          if(action==="new" && (major>1 || (major===1 && minor>=14))){
             if(!await requestEngine("jc.internal.updateReady"))throw Error("Profile not eligible");
             if(await js('window.lineyDesktop.request("jc.internal.updateReady",{}).then(()=>true,()=>false)'))throw Error("Exposed private IPC");
             updateState.managed=false;
             updateState.status="available";
-            const nextVersion="1.14."+(Number(jcVersion.split(".")[2])+1);
+            const nextVersion=[major,minor,patch+1].join(".");
             updateState.candidate={version:nextVersion,linejs:"3.6.14",size:110000000,notes:"測試更新"};
             win.webContents.send("liney:desktop:event",{name:"liney:open-updater"});
             await new Promise(resolve=>setTimeout(resolve,800));
@@ -115,7 +116,8 @@ with tempfile.TemporaryDirectory() as name:
       const db=new LineyDatabase(process.env.LINEY_JC_TEST_ROOT+"/liney-jc-preview/liney.sqlite");
       db.upsertChat("default",{id:"room",name:"Test",kind:"dm",unread:2,lastMessageTime:10});
       db.upsertMessage("default",{id:"123",chatId:"room",kind:"dm",senderId:"peer",text:"offline upgrade",createdTime:10,isMine:false});
-      for(const t of ["agent_grants","reply_drafts","history_items","history_files","history_versions","history_chunks","history_policy"])db.db.exec("DROP TABLE "+t);
+      // The legacy plaintext fixture predates the recent send index and local history.
+      for(const t of ["recent_sends","agent_grants","reply_drafts","history_items","history_files","history_versions","history_chunks","history_policy"])db.db.exec("DROP TABLE "+t);
       db.close();''')
     executables = []
     legacy = home/"config/autostart/liney-jc-preview.desktop"
