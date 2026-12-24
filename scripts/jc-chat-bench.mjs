@@ -14,13 +14,19 @@ const time = Date.now();
 const chats = Array.from({length: 20}, (_,i) => ({
   id:"u" + String(i+1).padStart(32,"0"), name:"Room" + (100+i), kind:"dm", lastMessageTime:time-i, preview:"synthetic",
 }));
+if (actions) {
+  Object.assign(chats[2], { name: "Rin", pinned: true, unread: 7 });
+  Object.assign(chats[3], { name: "Tao", unread: 133 });
+  Object.assign(chats[4], { name: "Mei" });
+  Object.assign(chats[5], { id: "c" + "5".repeat(32), name: "Hiking Group", kind: "group", memberCount: 5, unread: 12 });
+}
 const actionTime = i => {
   const date = new Date(time);
   date.setDate(date.getDate() - 1);
   if (i < 97) return date.setHours(0, 0, 0, i);
   return date.setHours([9, 13, 23][i-97], [5, 15, 59][i-97], 0, 0);
 };
-const message = (chat, i) => ({chatId:chat.id, kind:"dm", id:String(1000000+i+chats.indexOf(chat)*1000),
+const message = (chat, i) => ({chatId:chat.id, kind:chat.kind, id:String(1000000+i+chats.indexOf(chat)*1000),
   text:chat.name+" text "+i, createdTime:actions && i<100 ? actionTime(i) : time+i*1000, status:"sent", isMine:actions && i % 2 === 0});
 const requests = new Set();
 const measure = async (checkActions) => {
@@ -42,6 +48,9 @@ const measure = async (checkActions) => {
   await wait(()=>has("Room100 text"),"first room");
   await new Promise(resolve => setTimeout(resolve,400));
   if (checkActions) {
+    const shortcuts = [...document.querySelectorAll(".recent-chats button")];
+    if (shortcuts.map(el => el.title.split(" · ")[0]).join() !== "Mei,Rin,Tao,Hiking Group" || room("Rin") || room("Hiking Group") || !room("Room106")
+      || shortcuts.map(el=>el.querySelector(".unread-badge")?.textContent).join() !== ",7,99+,12") throw Error("Wrong recent chats");
     const times = [...document.querySelectorAll(".message-meta time")].map(el=>el.innerText);
     if (times.slice(-4).join() !== "00:00,09:05,13:15,23:59" || times.some(t=>!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)))
       throw Error("Incorrect message times "+times.slice(-5));
@@ -130,6 +139,29 @@ const measure = async (checkActions) => {
       await wait(()=>field.value==="draft","typing after reply");
       results.reply=field.value;
     }
+    await window.lineyDesktop.invoke("reply_fixture");
+    await wait(()=>find(".reply-reference")?.innerText.includes("Room100 text 98"), "incoming quote");
+    const quote = find(".reply-reference");
+    if (!quote.innerText.includes("You")) throw Error("Wrong original author");
+    await wait(()=>find('[data-copy-id="1000098"] .reaction-pill:not(.active)'),"incoming reaction");
+    const peer = find('[data-copy-id="1000098"] .reaction-pill:not(.active)');
+    if (!peer?.innerText.includes("😂") || !peer.innerText.includes("3")) throw Error("Wrong incoming reaction");
+    await wait(()=>find('[data-copy-id="1000099"] .reaction-pill:not(.active)')?.innerText.includes("❤️"), "reaction on peer message");
+    quote.click();
+    await wait(()=>find('[data-copy-id="1000098"] .notification-target'), "reply jump");
+    await window.lineyDesktop.invoke("older_reply_fixture");
+    await wait(()=>find('[data-copy-id="1000103"] .reply-reference'), "older quote");
+    find('[data-copy-id="1000103"] .reply-reference').click();
+    await wait(()=>find('[data-copy-id="999998"] .notification-target'), "last history page");
+    shortcuts[3].click();
+    await wait(()=>has("Hiking Group text") && shortcuts[3].hasAttribute("aria-current"),"fourth shortcut opens a group");
+    shortcuts[1].click();
+    await wait(()=>has("Rin text") && shortcuts[1].hasAttribute("aria-current"),"shortcut selection");
+    const search = find(".chat-list-panel .search-box input");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(search,"Rin");
+    search.dispatchEvent(new InputEvent("input",{bubbles:true}));
+    await wait(()=>!find(".recent-chats") && room("Rin")?.querySelector(".pin-icon"), "preserved pin in search");
+    results.incomingQuote = results.peerReaction = results.recentChats = true;
     return results;
   }
   let start = performance.now();
@@ -177,6 +209,18 @@ app.whenReady().then(async()=>{
     }
     if(actions && cmd==="check_copy") return clipboard.readText();
     if(actions && cmd==="move") win.webContents.sendInputEvent({type:"mouseMove",x:args.x,y:args.y});
+    if(actions && cmd==="reply_fixture") {
+      win.webContents.send("liney:engine:event",{type:"event.message",payload:{source:"talk",
+        message:{...message(chats[0],101),replyToId:"1000098"}}});
+      win.webContents.send("liney:engine:event",{type:"event.message.reaction",payload:{source:"talk",
+        chatId:chats[0].id,messageId:"1000098",reactions:[{type:4,count:3}]}});
+      win.webContents.send("liney:engine:event",{type:"event.message.reaction",payload:{source:"talk",
+        chatId:chats[0].id,messageId:"1000099",reactions:[{type:3,count:1}]}});
+    }
+    if(actions && cmd==="older_reply_fixture") {
+      win.webContents.send("liney:engine:event",{type:"event.message",payload:{source:"talk",
+        message:{...message(chats[0],103),replyToId:"999998"}}});
+    }
     if(cmd==="inject") win.webContents.send("liney:engine:event",{type:"event.message",message:message(chats[1],101)});
     return {};
   });
@@ -194,6 +238,9 @@ app.whenReady().then(async()=>{
       case "capabilities": return {authenticated:true,storage:{mode:"wallet"},features:[]};
       case "profile.get": return {mid:"self",displayName:"Fixture"};
       case "chats.list": case "chat.list": return chats;
+      case "chat.recent_sent": return actions ? [4,2,3,5,6].map((index,i)=>({
+        id:chats[index].id,total:33-i,expiresAt:time+60000,
+      })) : [];
       case "message.history": {
         if (!actions || params.chatId!==chats[0].id) return {messages:[], hasMore:false};
         const first=params.beforeMessageId==="1000000";
