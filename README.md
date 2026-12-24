@@ -4,7 +4,17 @@
 
 An unofficial LINE desktop client for Ubuntu. Preview messages before marking them read, find saved originals after a recall, and review replies drafted by a local agent.
 
-**Local Preview** [v1.15.0](#chat-shortcuts)　·　**Download** [v1.14.2](https://github.com/JasonLn0711/Liney-jc/releases/tag/v1.3.25-jc.18)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
+**Local Preview** [v1.16.0](#media-copy)　·　**Download** [v1.14.2](https://github.com/JasonLn0711/Liney-jc/releases/tag/v1.3.25-jc.18)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
+
+<a id="media-copy"></a>
+
+## v1.16.0 · Copy an image or a whole video
+
+Open a photo and press **Ctrl+C** to copy the image at its loaded resolution, including any edits. Zooming leaves the copied dimensions unchanged.
+
+For a video, click the player and press **Ctrl+C** while playing or paused. Wait for **Video file copied**, then press **Ctrl+V** in Ubuntu Files or another app that accepts files. Paste within five minutes and before locking your screen or quitting Liney JC.
+
+[Clipboard behavior and privacy](docs/JC-1.16.md#media-copy) · [Local build availability](docs/UPDATE_FEED.md#local-jc-116)
 
 <a id="chat-shortcuts"></a>
 
@@ -83,15 +93,16 @@ The same four messages paste with local timestamps and sender names.
 
 **Part of a message.** Drag immediately to highlight the words you want, then press **Ctrl+C**. Attachments appear as text labels or filenames in a copied conversation. Recalled messages show a recall notice. [Copying details](docs/JC-AUTOMATION.md#copy-messages)
 
-**Photos and videos in v1.15.0.** The image viewer and video player leave the clipboard unchanged when you press **Ctrl+C** with no text selected. To keep a photo, use the download button in the viewer. [What the shortcut copies](docs/JC-1.15.md#media-copy)
+**Photos and videos.** In [v1.16.0](#media-copy), **Ctrl+C** copies the open image or the focused video file. Check the destination before pasting a photo into a Liney JC chat. Pasting can send the photo immediately. [Earlier behavior in v1.15.0](docs/JC-1.15.md#media-copy)
 
 ## JC versions
 
-Find your version in **Settings → About**. [Browse all 19 builds with dates, package numbers and detailed notes](docs/JC-VERSIONS.md).
+Find your version in **Settings → About**. [Browse all 20 builds with dates, package numbers and detailed notes](docs/JC-VERSIONS.md).
 
 | Version | Feature | What changed for you |
 | --- | --- | --- |
-| **v1.15.0** | [Frequent chats and replies](docs/JC-VERSIONS.md#jc-115) | Open up to four chats, follow quoted originals and see reaction counts. Local Preview. |
+| **v1.16.0** | [Copy preview media](docs/JC-VERSIONS.md#jc-116) | Copy a PNG image or paste a whole video file. Local Preview. |
+| **v1.15.0** | [Frequent chats and replies](docs/JC-VERSIONS.md#jc-115) | Open up to four chats, follow quoted originals and see reaction counts. |
 | **v1.14.2** | [OpenChat delivery](docs/JC-VERSIONS.md#v1142--openchat-delivery) | Keep confirmed sends together and show available read counts. |
 | **v1.14.1** | [Desktop startup](docs/UPDATE_FEED.md#v1141-preview) | Recover when graphical login skips the pre-login handoff. |
 | **v1.14.0** | [Preview updates](docs/UPDATE_FEED.md) | Check for signed releases, approve a restart and keep your profile. The public feed awaits activation. |

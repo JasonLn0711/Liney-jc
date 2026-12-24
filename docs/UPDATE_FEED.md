@@ -8,6 +8,14 @@ Automatic downloads and the Save As dialog now use `liney-jc-downloads` inside t
 
 This change follows v1.14.2. See the [folder selection logic](../electron/download-paths.mjs) and [path tests](../electron/download-paths.test.ts).
 
+<a id="local-jc-116"></a>
+
+## v1.16.0 local Preview
+
+Ubuntu amd64 build `1.3.25-jc.20` adds [Ctrl+C for preview media](JC-1.16.md#media-copy) to [jc.19](#local-jc-115). The [upgrade check](../scripts/jc-upgrade-check.py) used a disposable profile to verify jc.19 → jc.20 → jc.19 → jc.20, including saved drafts. The [switch supervisor](../scripts/jc-switch.py) verifies the database snapshot before restarting and retains two managed snapshots.
+
+The [downloadable Preview](#v1141-preview) remains v1.14.2. The v1.16.0 source on `main` has no public DEB or signed feed entry.
+
 <a id="local-jc-115"></a>
 
 ## v1.15.0 local Preview

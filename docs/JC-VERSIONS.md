@@ -2,6 +2,14 @@
 
 Find your version under **Settings → About**. Each entry pairs the original feature description with the date, package number and engineering summary from the [build ledger](../electron/jc-releases.json). Dates refer to local builds. [Update availability](UPDATE_FEED.md) depends on the release channel.
 
+<a id="jc-116"></a>
+
+## v1.16.0 · [Copy images and video files](../README.md#media-copy)
+
+2026-12-24 · `1.3.25-jc.20` · [Local Preview](UPDATE_FEED.md#local-jc-116)
+
+Press **Ctrl+C** in the image viewer to copy a PNG, or focus the video player to copy the complete file. Playback position and zoom do not affect the result. Selected text keeps its usual shortcut. [Paste targets, cleanup and tests](JC-1.16.md#checks)
+
 <a id="jc-115"></a>
 
 ## v1.15.0 · [Frequent chats, quotes and reactions](../README.md#chat-shortcuts)
