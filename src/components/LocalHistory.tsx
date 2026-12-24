@@ -63,6 +63,10 @@ function Attachment({ item, file }: { item: Key; file: FileInfo }) {
   const { t } = useAppTranslation();
   const [url, show] = useState("");
   const [failed, fail] = useState(false);
+  function focusAttachment(event: React.SyntheticEvent<HTMLElement>) {
+    const preview = event.currentTarget;
+    if (document.activeElement === preview.previousElementSibling) preview.focus({ preventScroll: true });
+  }
   async function open() {
     try {
       const result = await call<{ mime: string; data: string }>("file", { ...item, digest: file.digest });
@@ -88,11 +92,11 @@ function Attachment({ item, file }: { item: Key; file: FileInfo }) {
       {failed && <small role="alert">{t("ไฟล์ไม่พร้อมใช้งาน")}</small>}
       {url &&
         (url.startsWith("data:image") ? (
-          <img src={url} alt={file.name} />
+          <img src={url} alt={file.name} tabIndex={0} onLoad={focusAttachment} data-copy-image aria-keyshortcuts="Control+C" title={t("คัดลอกรูปภาพ (Ctrl+C)")} />
         ) : url.startsWith("data:audio") ? (
           <audio controls src={url} />
         ) : (
-          <video controls src={url} />
+          <video controls src={url} onLoadedMetadata={focusAttachment} data-copy-video={file.name} aria-keyshortcuts="Control+C" title={t("คัดลอกไฟล์วิดีโอ (Ctrl+C)")} />
         ))}
     </section>
   );

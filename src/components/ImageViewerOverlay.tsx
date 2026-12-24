@@ -315,7 +315,7 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
       </header>
       <section className="image-viewer-canvas">
         <img ref={sourceRef} className="image-viewer-source" src={src} alt="" onLoad={initialiseCanvas} onError={() => setError(t("เปิดรูปนี้ไม่สำเร็จ"))} />
-        <canvas ref={canvasRef} className={`image-editor-canvas ${tool === "draw" || tool === "blur" ? "editing" : ""} ${panning ? "panning" : ""}`} style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={stopDrawing} onPointerCancel={stopDrawing} onDoubleClick={() => { if (tool === "view") resetView(); }} />
+        <canvas ref={canvasRef} data-copy-viewer aria-busy={!ready} aria-keyshortcuts="Control+C" title={t("คัดลอกรูปภาพ (Ctrl+C)")} className={`image-editor-canvas ${tool === "draw" || tool === "blur" ? "editing" : ""} ${panning ? "panning" : ""}`} style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={stopDrawing} onPointerCancel={stopDrawing} onDoubleClick={() => { if (tool === "view") resetView(); }} />
         {!ready && !error ? <span className="image-viewer-status">{t("กำลังเปิดรูป…")}</span> : null}
         {error ? <span className="image-viewer-error">{td(error)}</span> : null}
         {saveNotice ? <span className="image-viewer-save-notice" role="status">{saveNotice}</span> : null}

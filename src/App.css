@@ -314,6 +314,10 @@ button { border: 0; background: none; cursor: pointer; }
   background: var(--panel); color: var(--text); box-shadow: 0 2px 8px #0002;
   font-size: 13px; pointer-events: none; white-space: nowrap;
 }
+.media-copy-notice {
+  position: fixed; z-index: 10000; top: auto; bottom: 28px;
+  width: max-content; max-width: calc(100% - 24px); white-space: normal; text-align: center;
+}
 .message-row { container: message / inline-size; }
 .message-tools {
   position: absolute; top: 50%; transform: translateY(-50%); z-index: 5;

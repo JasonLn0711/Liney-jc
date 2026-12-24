@@ -1,5 +1,6 @@
 import {AgentAccess} from "./components/AgentAccess";
 import { useMessageCopy } from "./lib/use-message-copy";
+import { MediaClipboard } from "./components/MediaClipboard";
 import { Avatar } from "./components/Avatar";
 import {HistoryButton,HistoryInline,HistoryLock} from "./components/LocalHistory";
 import {RoomPreview} from "./components/RoomPreview";
@@ -4328,6 +4329,7 @@ function MainApp() {
     <LanguageProvider language={settings.language}>
       <div className={`app-shell ${mobileConversationOpen ? "mobile-conversation-open" : ""}`}>
       <HistoryLock/>
+      <MediaClipboard language={settings.language} />
       <NavRail updateAvailable={updateAvailable} section={section} onSection={(next) => { setSection(next); setListFilter("all"); setMobileConversationOpen(false); setReplyTarget(null); }} onNotifications={() => { setSection("messages"); setListFilter("unread"); setMobileConversationOpen(false); setReplyTarget(null); }} onSettings={() => { setSettingsInitialTab(updateAvailable?"เกี่ยวกับ":"ทั่วไป"); setSettingsOpen(true); }} onProfile={() => setAuthOpen(true)} authenticated={authenticated} openchatEnabled={settings.openchat} unreadCount={totalUnread} />
       {authenticated && previewRoom && <RoomPreview key={previewRoom.id} name={previewRoom.name} chatId={previewRoom.id}
         onClose={()=>setPreviewRoom(null)} onRead={time=>{
@@ -4722,6 +4724,7 @@ function DetachedImageViewer() {
   const hasNext = gallery.loop || index < gallery.items.length - 1;
   return (
     <main className="detached-image-viewer">
+      <MediaClipboard language={viewerLanguage} />
       <header className="detached-image-header">
         <div className="detached-image-title"><strong>{gallery.title}</strong><span>{index + 1} / {gallery.items.length}{item.time ? ` · ${item.time}` : ""}</span></div>
         <div className="detached-image-actions">
@@ -4737,6 +4740,10 @@ function DetachedImageViewer() {
         <button className="gallery-nav previous" type="button" aria-label={t("รูปก่อนหน้า")} disabled={!hasPrevious} onClick={() => move(-1)}><ArrowLeft size={24} /></button>
         <img
           ref={imageRef}
+          data-copy-viewer
+          aria-busy={imageState !== "ready"}
+          aria-keyshortcuts="Control+C"
+          title={t("คัดลอกรูปภาพ (Ctrl+C)")}
           key={item.id}
           className={`detached-image-main${zoom > 1 ? " zoomed" : ""}${panning ? " panning" : ""}`}
           style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }}

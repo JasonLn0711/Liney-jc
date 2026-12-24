@@ -23,6 +23,12 @@ export function VideoMessage({ message, state, onPlay }: {
       <div className="video-message video-message-ready">
         <video
           className="video-message-player"
+          data-copy-video={message.filename ?? ""}
+          title={t("คัดลอกไฟล์วิดีโอ (Ctrl+C)")}
+          aria-keyshortcuts="Control+C"
+          onLoadedMetadata={event => {
+            if (document.activeElement === document.body) event.currentTarget.focus({ preventScroll: true });
+          }}
           src={state.url}
           controls
           autoPlay

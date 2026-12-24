@@ -86,11 +86,19 @@ export function PreviewMedia({
   return (
     <figure ref={frame} className={"peek-media" + (large ? " expanded" : "")}>
       {video && asset.url ? (
-        <video src={asset.url} controls playsInline preload="metadata" aria-label={label} onError={error} />
+        <video src={asset.url} controls playsInline preload="metadata" aria-label={label} onError={error}
+          data-copy-video="" aria-keyshortcuts="Control+C" title={t("คัดลอกไฟล์วิดีโอ (Ctrl+C)")}
+          onLoadedMetadata={event => {
+            if (attempt && document.activeElement === document.body) event.currentTarget.focus({ preventScroll: true });
+          }}
+        />
       ) : !video && asset.dataUrl ? (
         <button
           aria-label={large ? t("ย่อรูปภาพ") : t("ขยายรูปภาพ")}
           aria-expanded={large}
+          data-copy-image
+          aria-keyshortcuts="Control+C"
+          title={t("คัดลอกรูปภาพ (Ctrl+C)")}
           onClick={() => zoom(!large)}
         >
           <img src={asset.dataUrl} alt={label} onError={error} />
