@@ -83,6 +83,8 @@ The same four messages paste with local timestamps and sender names.
 
 **Part of a message.** Drag immediately to highlight the words you want, then press **Ctrl+C**. Attachments appear as text labels or filenames in a copied conversation. Recalled messages show a recall notice. [Copying details](docs/JC-AUTOMATION.md#copy-messages)
 
+**Photos and videos in v1.15.0.** The image viewer and video player leave the clipboard unchanged when you press **Ctrl+C** with no text selected. To keep a photo, use the download button in the viewer. [What the shortcut copies](docs/JC-1.15.md#media-copy)
+
 ## JC versions
 
 Find your version in **Settings → About**. [Browse all 19 builds with dates, package numbers and detailed notes](docs/JC-VERSIONS.md).
