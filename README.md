@@ -154,6 +154,8 @@ Preview updates reuse the same profile. [Switching back to an earlier build](doc
 
 ## Credits and license
 
-JasonLn0711 maintains Liney JC, based on [Liney by Cytech Team Development](https://github.com/Cytech-Team/Liney/tree/fda5aa5789446675528ec0c8093ccf5b1c4f0122). JC adds separate profiles, encrypted storage, unread previews and agent and single-chat keys.
+[JasonLn0711](https://github.com/JasonLn0711) maintains Liney JC, based on [Liney by Cytech Team Development](https://github.com/Cytech-Team/Liney/tree/fda5aa5789446675528ec0c8093ccf5b1c4f0122). JC adds separate profiles, encrypted storage, unread previews and agent and single-chat keys.
+
+[OpenAI Codex](https://github.com/codex) helped implement and test [Ctrl+C in media previews](#media-copy), including copying an image at its loaded resolution or a video as a complete file.
 
 [The Liney License 1.1](LICENSE) applies to Liney and its covered modifications. See [contributor terms](CONTRIBUTING.md), the [corporate contributor agreement](CORPORATE-CONTRIBUTOR-AGREEMENT.md) and [third-party components](docs/JC-PHASE-3-supply-chain.md).
