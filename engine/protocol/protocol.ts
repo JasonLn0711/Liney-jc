@@ -46,6 +46,7 @@ export type EngineEventType =
   | "event.message.reaction"
   | "event.message.unsent"
   | "event.transport"
+  | "event.chats.recent_sent"
   | "event.chats.updated";
 
 export const RPC_METHODS = [
@@ -58,6 +59,7 @@ export const RPC_METHODS = [
   "auth.logout",
   "profile.get",
   "chat.list",
+  "chat.recent_sent",
   "friends.list",
   "openchat.list",
   "album.list",

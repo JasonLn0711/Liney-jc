@@ -117,6 +117,23 @@ button { border: 0; background: none; cursor: pointer; }
 .filter-chip:hover { background: var(--panel-2); }
 .filter-chip.active { color: #119553; background: var(--green-soft); font-weight: 700; }
 .chat-items { flex: 1; min-height: 0; overflow-y: auto; padding: 7px 8px 14px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.recent-chats {
+  display: flex; flex: none; align-items: center; justify-content: space-around; gap: 4px;
+  padding: 8px; border-bottom: 1px solid var(--border);
+}
+.recent-chats button {
+  position: relative; display: grid; place-items: center; width: 50px; height: 50px; padding: 0;
+  border-radius: 50%; transition: background-color .16s ease, transform .16s ease;
+}
+.recent-chats button:hover { background: var(--green-soft); }
+.recent-chats button[aria-current] { box-shadow: inset 0 0 0 2px var(--green); }
+.recent-chats button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) { .recent-chats button:active { transform: scale(.96); } }
+.recent-chats .unread-badge {
+  position: absolute; top: -2px; right: -4px; box-shadow: 0 0 0 2px var(--panel);
+  font-size: 11px; font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--green-strong) 70%, var(--nav));
+}
 .chat-items-virtual { position: relative; width: 100%; }
 .chat-item { width: 100%; height: 68px; min-height: 68px; display: flex; align-items: center; gap: 11px; text-align: left; padding: 10px 11px; border-radius: 14px; transition: background-color .14s ease; overflow: hidden; }
 .chat-item:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }

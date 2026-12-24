@@ -147,6 +147,10 @@ esac
       expect(cachedChats.ok).toBe(true);
       expect(cachedChats.result).toMatchObject([{ id: "u-cached", name: "Cached friend" }]);
 
+      child.stdin.write(`${JSON.stringify({ id: "recent", version: 1, method: "chat.recent_sent", params: {} })}\n`);
+      const recent = await waitForMessage(rl, child, message => message.id === "recent");
+      expect(recent).toMatchObject({ ok: true, result: [] });
+
       child.stdin.write(`${JSON.stringify({ id: "peek", version: 1, method: "preview.get", params: { chatId: "u-cached" } })}\n`);
       const peek = await waitForMessage(rl, child, message => message.id === "peek");
       expect(peek.result).toMatchObject({scope:"off", drafts:[], messages:[{id:"cached-call",contentType:6},{id:"cached-message",text:"ยังเปิดดูได้ตอนออฟไลน์"}]});

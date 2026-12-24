@@ -50,7 +50,7 @@ import {
 import { eventTransportPolicy } from "./events/transport-policy";
 import { CallManager, listCameraDevices, setCameraDevice } from "./call-manager";
 import { openProfile, eraseDataKey } from "./protected-profile";
-import { type DatabaseChat, type DatabaseMessage, type OfficialAccountRow, type OutboxRecord } from "./database";
+import { RECENT_SENT_MS, type DatabaseChat, type DatabaseMessage, type OfficialAccountRow, type OutboxRecord } from "./database";
 import {
   forwardMediaSource,
   forwardMetadata,
@@ -3894,6 +3894,9 @@ function persistNormalizedMessages(chatId: string, openchat: boolean, messages: 
   });
   if (rows.length) {
     database.upsertMessages(ACCOUNT_ID, rows);
+    if (rows.some(row => row.isMine && row.createdTime > Date.now() - RECENT_SENT_MS)) {
+      emit({ type: "event.chats.recent_sent" });
+    }
     const recalledIds=new Set(rows.filter(row=>row.unsent).map(row=>row.id));
     rows.forEach((row,i)=>{
       if(row.unsent) maskWire(messages[i]);
@@ -6569,7 +6572,8 @@ async function fetchLinkPreview(rawUrl: string): Promise<Record<string, unknown>
 }
 
 function isCacheReadMethod(method: string): boolean {
-  return method === "chat.list"
+  return method === "chat.recent_sent"
+    || method === "chat.list"
     || method === "chats.list"
     || method === "chat.bots"
     || method === "friends.list"
@@ -6593,6 +6597,13 @@ function searchMessagesForRequest(request: any): any[] {
 }
 
 async function serveCachedRequest(id: string, method: string, request: any): Promise<boolean> {
+  if (method === "chat.recent_sent") {
+    try {
+      const rows = ACCOUNT_ID === "signed-out" || store.persistenceMode === "locked" ? [] : database.recentSentChats(ACCOUNT_ID);
+      emit({ id, ok: true, result: rows });
+    } catch { replyError(id, new Error("Recent chats unavailable")); }
+    return true;
+  }
   if (method === "call.history") {
     const result = listCallHistory(Math.max(1, Math.min(Number(request?.params?.limit ?? 200), 500)));
     if (!result.length) return false;
@@ -8464,6 +8475,7 @@ async function handle(request: any) {
       invalidateChatListRefreshes();
       mediaWorker.cancelAll();
       database.clearHistory(ACCOUNT_ID);
+      emit({ type: "event.chats.recent_sent" });
       await mediaDiskCache.clear();
       await videoCache.clear();
       await rmAsync(join(stateDir, "file-cache"), { recursive: true, force: true });

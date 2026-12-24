@@ -12,6 +12,8 @@ import { normalizeJsonValue, parseJsonValue } from "./serialization";
 import { flexAltText } from "./flex";
 import { previewEmojiFromRaw, type PreviewEmoji } from "./preview-emoji";
 
+export const RECENT_SENT_MS = 72 * 3600_000;
+
 type DatabaseHistoryRow = {id:string;text:string|null;is_mine:number;created_time:number;sender_name:string|null;content_type:number|null};
 export type ChatKind = "dm" | "group" | "openchat";
 export type ChatHistoryState = "available" | "new" | "unavailable";
@@ -223,6 +225,10 @@ export class LineyDatabase {
         WHERE server_id IS NOT NULL;
       CREATE INDEX IF NOT EXISTS messages_chat_created
         ON messages(account_id, chat_id, created_time, id);
+      CREATE TABLE IF NOT EXISTS recent_sends (
+        account_id TEXT, chat_id TEXT, id TEXT, created_time INTEGER,
+        PRIMARY KEY(account_id, chat_id, id)
+      );
       CREATE INDEX IF NOT EXISTS messages_cursor_lookup
         ON messages(account_id, id, created_time);
       CREATE INDEX IF NOT EXISTS messages_content_created
@@ -408,6 +414,9 @@ export class LineyDatabase {
     if (!outboxColumns.some((column) => column.name === "relation_service_code")) {
       this.db.exec("ALTER TABLE outbox ADD COLUMN relation_service_code TEXT");
     }
+    this.db.exec(`CREATE INDEX IF NOT EXISTS messages_sent_time
+      ON messages(account_id, created_time, chat_id)
+      WHERE is_mine=1 AND status='sent' AND unsent=0 AND content_type<>18`);
     this.history = new LocalHistory(this.db, Boolean(key) && path !== ":memory:");
     } catch (error) { this.db.close(); throw error; }
     if (path === ":memory:") return;
@@ -513,6 +522,7 @@ export class LineyDatabase {
       ).get(accountId, target) as Record<string, unknown> | null;
       if (!sourceChat || !targetChat) return false;
       this.history.merge(accountId,source,target);
+      this.db.query("UPDATE OR REPLACE recent_sends SET chat_id=? WHERE account_id=? AND chat_id=?").run(target, accountId, source);
 
       const now = Date.now();
       this.db.query("INSERT OR IGNORE INTO messages(account_id, chat_id, kind, id, server_id, text, filename, content_type, is_mine, created_time, sender_id, sender_name, sender_avatar_url, is_official_account, post_notification_json, reactions_json, reply_to_id, unsent, status, raw_json, updated_at) SELECT account_id, ?, kind, id, server_id, text, filename, content_type, is_mine, created_time, sender_id, sender_name, sender_avatar_url, is_official_account, post_notification_json, reactions_json, reply_to_id, unsent, status, raw_json, updated_at FROM messages WHERE account_id = ? AND chat_id = ?").run(target, accountId, source);
@@ -590,7 +600,7 @@ export class LineyDatabase {
   /** Move a legacy/default account only when the destination has no data. */
   rekeyAccount(fromAccountId: string, toAccountId: string): boolean {
     if (!fromAccountId || !toAccountId || fromAccountId === toAccountId) return fromAccountId === toAccountId;
-    const tables = ["history_policy","history_items","history_versions","history_files","history_chunks","accounts", "chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "hidden_items", "talk_identity_aliases", "recent_stickers", "recent_emoji"] as const;
+    const tables = ["history_policy","history_items","history_versions","history_files","history_chunks","accounts", "chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "hidden_items", "talk_identity_aliases", "recent_stickers", "recent_emoji", "recent_sends"] as const;
     return this.transactionResult(() => {
       for (const table of tables) {
         const existing = this.db.query(`SELECT 1 FROM ${table} WHERE account_id = ? LIMIT 1`).get(toAccountId);
@@ -1117,6 +1127,32 @@ export class LineyDatabase {
     );
   }
 
+  recentSentChats(account: string, now = Date.now()) {
+    // Count before joining chat metadata. Talk stores joined members separately from invitees.
+    return this.db.query(`
+      WITH activity AS (
+        SELECT chat_id,COALESCE(NULLIF(server_id,''),id) AS id,created_time
+        FROM messages WHERE account_id=?1 AND created_time>?2 AND created_time<=?3
+          AND is_mine=1 AND status='sent' AND unsent=0 AND content_type<>18
+        UNION ALL
+        SELECT chat_id,id,created_time FROM recent_sends
+        WHERE account_id=?1 AND created_time>?2 AND created_time<=?3
+      ), sent AS (
+        SELECT chat_id,COUNT(DISTINCT id) AS total,MAX(created_time) AS latest,MIN(created_time) AS oldest
+        FROM activity GROUP BY chat_id
+      )
+      SELECT c.chat_id AS id, sent.total, sent.oldest + ?4 AS expiresAt
+      FROM sent JOIN chats c ON c.chat_id=sent.chat_id AND c.account_id=?1
+      WHERE NOT EXISTS (SELECT 1 FROM hidden_items h WHERE h.account_id=c.account_id
+        AND h.scope='chat' AND h.item_id=c.chat_id AND h.hidden_at>=c.last_message_time)
+      AND (c.kind='dm' OR CASE
+        WHEN c.kind='group' AND json_type(c.raw_json,'$.extra.groupExtra.memberMids') IN ('object','array')
+        THEN EXISTS (SELECT 1 FROM json_each(c.raw_json,'$.extra.groupExtra.memberMids') LIMIT 1 OFFSET 1)
+        ELSE c.member_count>1 END)
+      ORDER BY sent.total DESC,sent.latest DESC,c.chat_id
+    `).all(account, now - RECENT_SENT_MS, now, RECENT_SENT_MS) as Array<{ id: string; total: number; expiresAt: number }>;
+  }
+
   markChatRead(accountId: string, chatId: string): void {
     this.db.query(
       "UPDATE chats SET unread = 0, updated_at = ? WHERE account_id = ? AND chat_id = ?",
@@ -1178,6 +1214,7 @@ export class LineyDatabase {
       ].filter((value): value is string => Boolean(value)))];
       for (const hiddenId of hiddenIds) {
         this.history.remove(accountId,chatId,hiddenId);
+        this.db.query("DELETE FROM recent_sends WHERE account_id=? AND chat_id=? AND id=?").run(accountId, chatId, hiddenId);
         this.db.query(`
           INSERT OR IGNORE INTO hidden_messages(account_id, chat_id, kind, message_id, hidden_at)
           VALUES (?, ?, ?, ?, ?)
@@ -1207,6 +1244,7 @@ export class LineyDatabase {
 
   private maskUnsent(accountId:string,chatId:string,id:string){
     this.history.recall(accountId,chatId,id);
+    this.db.query("DELETE FROM recent_sends WHERE account_id=? AND chat_id=? AND id=?").run(accountId, chatId, id);
     this.db.query("UPDATE chats SET preview='',raw_json=NULL WHERE account_id=? AND chat_id=? AND last_message_time<=(SELECT created_time FROM messages WHERE account_id=? AND chat_id=? AND (id=? OR server_id=?))").run(accountId,chatId,accountId,chatId,id,id);
     this.db.query("UPDATE messages SET raw_json=NULL,reply_to_id=NULL WHERE account_id=? AND chat_id=? AND reply_to_id=?").run(accountId,chatId,id);
     this.db.query(`
@@ -2258,9 +2296,16 @@ export class LineyDatabase {
       "SELECT COUNT(*) AS count FROM messages WHERE account_id = ?",
     ).get(accountId) as { count?: unknown } | null;
     const before = Number(beforeRow?.count ?? 0);
+    const cutoff = Date.now() - RECENT_SENT_MS;
+    this.db.query("DELETE FROM recent_sends WHERE created_time<=?").run(cutoff);
     if (before <= maxPerChat) return { removed: 0, remaining: before };
 
     this.transaction(() => {
+      // Preserve only send IDs and times beyond the 180-message cache, never the body.
+      this.db.query(`INSERT OR IGNORE INTO recent_sends
+        SELECT account_id,chat_id,COALESCE(NULLIF(server_id,''),id),created_time FROM messages
+        WHERE account_id=? AND created_time>? AND is_mine=1 AND status='sent' AND unsent=0 AND content_type<>18`)
+        .run(accountId, cutoff);
       // Message list RPCs expose at most a bounded recent window. Keep a wider
       // durable window than the UI needs, but do not let a few very active rooms
       // grow SQLite forever. Pending/failed outbox rows are deliberately not
@@ -2331,6 +2376,7 @@ export class LineyDatabase {
       this.db.query("DELETE FROM link_previews WHERE account_id = ?").run(accountId);
       this.db.query("DELETE FROM protocol_events WHERE account_id = ?").run(accountId);
       // Recents are derived from history; an explicit clear must clear them too.
+      this.db.query("DELETE FROM recent_sends WHERE account_id = ?").run(accountId);
       this.db.query("DELETE FROM recent_stickers WHERE account_id = ?").run(accountId);
       this.db.query("DELETE FROM recent_emoji WHERE account_id = ?").run(accountId);
       this.db.query("DELETE FROM sync_state WHERE account_id = ? AND state_key = 'recent_catalog_v1'").run(accountId);
@@ -2351,7 +2397,7 @@ export class LineyDatabase {
   clearAccount(accountId: string): void {
     this.transaction(() => {
       this.history.clear(accountId,true);
-      for (const table of ["agent_grants", "reply_drafts", "chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "talk_identity_aliases", "recent_stickers", "recent_emoji"] as const) {
+      for (const table of ["agent_grants", "reply_drafts", "chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "talk_identity_aliases", "recent_stickers", "recent_emoji", "recent_sends"] as const) {
         this.db.query(`DELETE FROM ${table} WHERE account_id = ?`).run(accountId);
       }
       this.db.query("DELETE FROM accounts WHERE account_id = ?").run(accountId);

@@ -119,6 +119,7 @@ import {
   useTimelineRoom,
 } from "./stores/timeline-store";
 
+type RecentChat = { id: string; total: number; expiresAt: number };
 type Section = "messages" | "friends" | "openchat" | "calls";
 type ThemeMode = "system" | "light" | "dark";
 type AuthMode = "qr" | "password";
@@ -981,6 +982,41 @@ function MainApp() {
   const messageLoadGenerationRef = useRef(new Map<string, number>());
   const imagePreviewInFlightRef = useRef(new Set<string>());
   const activeMessageLoadEpochRef = useRef(0);
+  const [recentChats, setRecentChats] = useState<RecentChat[]>([]);
+  useEffect(() => {
+    if (!authenticated || !usesEngineRuntime) return;
+    let timer: number;
+    let generation = 0;
+    const refresh = async () => {
+      const request = ++generation;
+      try {
+        const rows = await lineyEngine.request<RecentChat[]>("chat.recent_sent");
+        if (generation !== request) return;
+        setRecentChats(rows);
+        const next = rows.reduce((min, row) => Math.min(min, row.expiresAt), Infinity);
+        if (Number.isFinite(next)) timer = window.setTimeout(refresh, Math.max(1000, next - Date.now()));
+      } catch {
+        if (generation === request) timer = window.setTimeout(refresh, 60_000);
+      }
+    };
+    const schedule = () => {
+      generation++;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(refresh, 250);
+    };
+    void refresh();
+    const off = lineyEngine.on(event => {
+      if (["message.sent", "event.message.unsent", "event.message.removed", "event.chats.updated", "sync.ready", "event.chats.recent_sent"].includes(event.type ?? "")
+        || (event.type === "event.message" && (event.message as LiveMessageResult)?.isMine)) schedule();
+    });
+    window.addEventListener("focus", schedule);
+    return () => {
+      generation++;
+      window.clearTimeout(timer);
+      off();
+      window.removeEventListener("focus", schedule);
+    };
+  }, [authenticated, usesEngineRuntime]);
   const [draftRooms,setDraftRooms] = useState(new Set<string>());
   useEffect(()=>{
     if (!authenticated || !usesEngineRuntime) return;
@@ -997,6 +1033,7 @@ function MainApp() {
   function clearAuthentication() {
     setAuthenticated(false);
     setDraftRooms(new Set());
+    setRecentChats([]);
     setPreviewRoom(null);
     autoReadRoom.current="";
   }
@@ -3983,6 +4020,7 @@ function MainApp() {
     if (typeof window !== "undefined" && !window.confirm(translateText(settingsRef.current.language, "ล้างประวัติของบัญชีนี้ ข้อความที่รอส่ง และแคชสื่อหรือไม่? ข้อความบน LINE จะยังอยู่"))) return;
     try {
       await lineyEngine.request("history.clear", {}, 120_000);
+      setRecentChats([]);
       setMessageMap({});
       setCallHistory([]);
       setMediaProgress({});
@@ -4302,6 +4340,7 @@ function MainApp() {
         }}/>}
       <ChatList
         browseChats={browseChats}
+        recentChats={recentChats}
         draftRooms={draftRooms}
         onPreview={authenticated && usesEngineRuntime ? chat=>{autoReadRoom.current="";setPreviewRoom(chat);} : undefined}
         section={section}
@@ -4771,6 +4810,7 @@ function NavRail({ updateAvailable, section, onSection, onNotifications, onSetti
 }
 
 function ChatList({
+  recentChats,
   browseChats,
   draftRooms,
   onPreview,
@@ -4800,6 +4840,7 @@ function ChatList({
   markAllReadProgress,
   onMarkAllRead,
 }: {
+  recentChats: RecentChat[];
   browseChats: React.RefObject<((step: number) => void) | null>;
   draftRooms: Set<string>;
   onPreview?: (chat: Chat)=>void;
@@ -4861,12 +4902,21 @@ function ChatList({
   );
   // Keep all archived rooms accessible under one explicit control. Never
   // delete them or silently exclude them from searches, unread or favorites.
-  const visibleChats = useMemo(() =>
-    section === "messages" && filter === "all" && !query.trim() && !showUnresolvedArchives
-      ? chats.filter((chat) => !isUnresolvedGroupArchive(chat) || chat.unread || chat.pinned || chat.isFavorite)
-      : chats,
-    [chats, section, filter, query, showUnresolvedArchives],
-  );
+  const { shortcuts, visibleChats } = useMemo(() => {
+    const shortcuts: { chat: Chat; total: number }[] = [];
+    if (section !== "messages" || filter !== "all" || query.trim()) return { shortcuts, visibleChats: chats };
+    const rows = showUnresolvedArchives ? chats
+      : chats.filter(chat => !isUnresolvedGroupArchive(chat) || chat.unread || chat.pinned || chat.isFavorite);
+    const remaining = new Map(rows.map(chat => [chat.id, chat]));
+    for (const { id, total } of recentChats) {
+      const chat = remaining.get(id);
+      if (!chat) continue;
+      shortcuts.push({ chat, total });
+      remaining.delete(id);
+      if (shortcuts.length === 4) break;
+    }
+    return { shortcuts, visibleChats: [...remaining.values()] };
+  }, [chats, section, filter, query, showUnresolvedArchives, recentChats]);
   async function handleMarkAllRead() {
     setReadAllFeedback("");
     const result = await onMarkAllRead();
@@ -4919,12 +4969,13 @@ function ChatList({
     getItemKey: (index) => visibleChats[index]?.id ?? index,
   });
   useImperativeHandle(browseChats, () => (step: number) => {
-    const current = visibleChats.findIndex(chat => chat.id === activeId);
+    const ordered = [...shortcuts.map(item => item.chat), ...visibleChats];
+    const current = ordered.findIndex(chat => chat.id === activeId);
     const next = current + step;
-    if (current < 0 || !visibleChats[next]) return;
-    onSelect(visibleChats[next].id, true);
-    chatListVirtualizer.scrollToIndex(next, { align: "auto" });
-  }, [activeId, visibleChats, onSelect, chatListVirtualizer]);
+    if (current < 0 || !ordered[next]) return;
+    onSelect(ordered[next].id, true);
+    if (next >= shortcuts.length) chatListVirtualizer.scrollToIndex(next - shortcuts.length, { align: "auto" });
+  }, [activeId, shortcuts, visibleChats, onSelect, chatListVirtualizer]);
   useEffect(() => {
     if (chatItemsRef.current) chatItemsRef.current.scrollTop = 0;
   }, [section, filter, query]);
@@ -4958,7 +5009,7 @@ function ChatList({
           onChange={(e) => onQuery(e.target.value)}
           onKeyDown={(event) => {
             if (event.key !== "Enter") return;
-            const first = visibleChats[0];
+            const first = shortcuts[0]?.chat ?? visibleChats[0];
             if (!first) return;
             event.preventDefault();
             onQuery("");
@@ -5013,6 +5064,26 @@ function ChatList({
           </>
         )}
       </div>
+      {shortcuts.length > 0 && (
+        <nav className="recent-chats" aria-label={t("แชตที่ส่งข้อความมากที่สุดใน 72 ชั่วโมง")}>
+          {shortcuts.map(({ chat, total }) => {
+            const label = [chat.name, t("ส่ง {{count}} ข้อความใน 72 ชั่วโมง", { count: total }),
+              chat.unread ? t("ยังไม่อ่าน {{count}} ข้อความ", { count: chat.unread }) : "",
+              chat.pinned ? t("ปักหมุด") : "",
+              draftRooms.has(chat.id) ? t("แบบร่าง · ยังไม่ส่ง") : ""].filter(Boolean).join(" · ");
+            return <button type="button" key={chat.id} title={label} aria-label={label}
+              aria-current={activeId === chat.id ? "true" : undefined}
+              onClick={() => onSelect(chat.id)}
+              onContextMenu={event => {
+                event.preventDefault();
+                setContextMenu({ chat, x: event.clientX, y: event.clientY });
+              }}>
+              <Avatar chat={chat} />
+              {!!chat.unread && <span className="unread-badge">{chat.unread > 99 ? "99+" : chat.unread}</span>}
+            </button>;
+          })}
+        </nav>
+      )}
       <div className="chat-items" ref={chatItemsRef}>
         <div className="chat-items-virtual" style={{ height: chatListVirtualizer.getTotalSize() }}>
         {chatListVirtualizer.getVirtualItems().map((virtualItem) => {
@@ -5056,7 +5127,7 @@ function ChatList({
           </div>;
         })}
         </div>
-        {visibleChats.length === 0 && <div className="empty-list">{t("ไม่พบรายการ")}</div>}
+        {!shortcuts.length && visibleChats.length === 0 && <div className="empty-list">{t("ไม่พบรายการ")}</div>}
       </div>
       {contextMenu ? createPortal((
         <div
@@ -5086,6 +5157,11 @@ function ChatList({
             </>
           ) : (
             <>
+              {onPreview && shortcuts.some(item => item.chat.id === contextMenu.chat.id) && (
+                <button onClick={() => { onPreview(contextMenu.chat); setContextMenu(null); }}>
+                  <Eye size={15} />{t("ดูโดยไม่ส่งสถานะอ่าน")}
+                </button>
+              )}
               <button
                 onClick={() => {
                   onTogglePin(contextMenu.chat.id);

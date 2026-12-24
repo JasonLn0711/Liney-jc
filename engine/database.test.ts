@@ -10,6 +10,51 @@ class LineyDatabase extends BaseDatabase {
 }
 
 describe("LineyDatabase", () => {
+  test("recent sent chats count confirmed sends for 72 hours without changing pins", () => {
+    const db = new LineyDatabase(join(mkdtempSync(join(tmpdir(), "liney-recent-test-")), "liney.sqlite"));
+    const now = Date.now(), cutoff = now - 72 * 3600_000;
+    for (const [id, members] of [["group", { a: 1, b: 1 }], ["solo", { a: 1 }], ["unknown", undefined]] as const) {
+      db.upsertChat("a", { id, kind: "group", name: id, raw: { extra: { groupExtra: { memberMids: members, inviteeMids: { z: 1 } } } } });
+      db.upsertMessage("a", { id: "1", chatId: id, kind: "group", isMine: true, createdTime: now });
+    }
+    for (const id of ["older", "pin", "dm", "other"]) {
+      db.upsertChat("a", { id, name: id, kind: "dm", pinned: id === "pin" });
+    }
+    const base = { chatId: "dm", kind: "dm" as const, isMine: true, createdTime: now - 1 };
+    db.upsertMessages("a", [
+      { ...base, id: "first", createdTime: cutoff + 1 }, { ...base, id: "second" },
+      { ...base, id: "old", createdTime: cutoff }, { ...base, id: "future", createdTime: now+1 },
+      { ...base, id: "peer", isMine: false }, { ...base, id: "event", contentType: 18 },
+      { ...base, id: "pending", status: "sending" }, { ...base, id: "failed", status: "error" },
+      { ...base, id: "gone", unsent: true }, { ...base, id: "hidden" },
+      { ...base, id: "third", chatId: "older", createdTime: now-10 },
+      { ...base, id: "fourth", chatId: "pin", createdTime: now-20 },
+    ]);
+    db.hideMessageForMe("a", "dm", "dm", "hidden");
+    db.upsertMessage("b", { ...base, chatId: "other", id: "private" });
+    expect(db.recentSentChats("a", now).map(row => [row.id, row.total])).toEqual([
+      ["dm", 2], ["group", 1], ["older", 1], ["pin", 1],
+    ]);
+    expect(db.recentSentChats("a", now)[0].expiresAt).toBe(now + 1);
+    expect(db.listChats("a").find(chat => chat.id === "pin")?.pinned).toBe(true);
+    for (const [id, kind, memberCount] of [["room", "group", 3], ["square", "openchat", 5], ["alone", "openchat", 1]] as const) {
+      db.upsertChat("a", { id, kind, name: id, memberCount });
+      db.upsertMessage("a", { ...base, chatId: id, kind, id: "joined", createdTime: now - 2 });
+    }
+    expect(db.recentSentChats("a", now).slice(0, 4).map(row => row.id)).toEqual(["dm", "group", "room", "square"]);
+    db.setHiddenItem("a", "chat", "pin", true);
+    expect(db.recentSentChats("a", now).some(row => row.id === "pin")).toBe(false);
+    db.upsertMessage("a", { ...base, id: "more", createdTime: now-100 });
+    db.pruneMessageCache("a", {maxPerChat: 1});
+    expect(db.recentSentChats("a", now+10).find(row => row.id === "dm")?.total).toBe(3);
+    db.markMessageUnsent("a", "dm", "more");
+    db.hideMessageForMe("a", "dm", "dm", "second");
+    expect(db.recentSentChats("a", now+10).find(row => row.id === "dm")?.total).toBe(1);
+    db.deleteHistory("a");
+    expect(db.recentSentChats("a", now)).toEqual([]);
+    db.close();
+  });
+
   test("reaction snapshots only reach the selected account and visible messages", () => {
     const db = new LineyDatabase(join(mkdtempSync(join(tmpdir(), "liney-reaction-test-")), "liney.sqlite"));
     try {
