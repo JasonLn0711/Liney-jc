@@ -95,7 +95,7 @@ import { ForwardModal } from "./components/ForwardModal";
 import { ImageViewerOverlay } from "./components/ImageViewerOverlay";
 import { EngineRequestError, lineyEngine } from "./lib/engine";
 import { type AppLanguage, getLocaleTag, LanguageProvider, translateChatEvent, translateDisplayText, translateText, useAppTranslation } from "./lib/i18n";
-import { callMessagePreview, isForwardableMessage, liveMessagePreview, notificationSenderName, officialLineMessageUrl } from "./lib/message-presentation";
+import { quotePreview, callMessagePreview, isForwardableMessage, liveMessagePreview, notificationSenderName, officialLineMessageUrl } from "./lib/message-presentation";
 import { notificationAvatarUrl, prepareNotificationArtwork } from "./lib/notification-avatar";
 import { chooseCallInput, chooseCallOutput } from "./lib/call-output";
 import { isLikelyBotChat } from "./lib/chat-bot";
@@ -225,7 +225,7 @@ function mapLiveMessageResult(item: LiveMessageResult, kind: Chat["kind"], autoM
     postNotification: item.postNotification,
     call: item.call,
     reactions: item.reactions,
-    replyTo: item.replyTo ?? (item.replyToId ? { id: item.replyToId, text: "ข้อความ" } : undefined),
+    replyTo: item.replyTo,
     replyToId: item.replyToId,
     forwarded: item.forwarded,
     unsent: item.unsent,
@@ -1655,7 +1655,9 @@ function MainApp() {
         if (chatId && messageId) {
           setMessageMap((current) => ({
             ...current,
-            [chatId]: (current[chatId] ?? []).filter((item) => item.id !== messageId),
+            [chatId]: (current[chatId] ?? []).filter(item => item.id !== messageId)
+              .map(item => (item.replyToId || item.replyTo?.id) === messageId
+                ? { ...item, replyTo: undefined, replyToId: undefined } : item),
           }));
           setCallHistory((current) => current?.filter((item) => item.id !== messageId) ?? current);
         }
@@ -1691,7 +1693,7 @@ function MainApp() {
               call: undefined,
               unsent: true,
               status: "sent",
-            } : item.replyTo?.id===messageId?{...item,replyTo:undefined,replyToId:undefined}:item),
+            } : (item.replyToId || item.replyTo?.id) === messageId ? { ...item, replyTo: undefined, replyToId: undefined } : item),
           }));
           setCallHistory((current) => current?.filter((item) => item.id !== messageId) ?? current);
         }
@@ -1825,8 +1827,8 @@ function MainApp() {
                     readByPeer: item.readByPeer || Number(raw.readCount ?? 0) > 0,
                     edited: raw.edited ?? item.edited,
                     updatedTime: raw.updatedTime ?? item.updatedTime,
-                    replyTo: raw.replyTo ?? (raw.replyToId ? { id: raw.replyToId, text: "ข้อความ" } : undefined),
-                    replyToId: raw.replyToId,
+                    replyTo: raw.replyTo ?? item.replyTo,
+                    replyToId: raw.replyToId ?? item.replyToId,
                     unsent: raw.unsent,
                     text: raw.rich || raw.contentType === 7 && raw.stickerUrl || raw.contentType === 22 && raw.flex ? undefined : item.text,
                     status: "sent",
@@ -1860,7 +1862,7 @@ function MainApp() {
              isOfficialAccount: raw.isOfficialAccount,
              postNotification: raw.postNotification,
             reactions: raw.reactions,
-            replyTo: raw.replyTo ?? (raw.replyToId ? { id: raw.replyToId, text: "ข้อความ" } : undefined),
+            replyTo: raw.replyTo,
             replyToId: raw.replyToId,
             unsent: raw.unsent,
             readCount: Math.max(0, Number(raw.readCount ?? 0)),
@@ -1874,13 +1876,14 @@ function MainApp() {
           setMessageMap((current) => {
             const existing = current[chatId] ?? [];
             const serverIndex = existing.findIndex(item => item.id === serverMessageId);
-            if (serverIndex >= 0 && eventSource === "openchat") {
+            if (serverIndex >= 0 && (eventSource === "openchat" || raw.replyTo)) {
               const currentItem = existing[serverIndex];
               if (currentItem.unsent) return current;
               const next = [...existing];
               const readCount = Math.max(currentItem.readCount ?? 0, message.readCount ?? 0);
               next[serverIndex] = { ...currentItem, readCount, readByPeer: readCount > 0,
-                senderId: raw.senderId || currentItem.senderId, reactions: raw.reactions ?? currentItem.reactions };
+                senderId: raw.senderId || currentItem.senderId, reactions: raw.reactions ?? currentItem.reactions,
+                replyTo: raw.replyTo ?? currentItem.replyTo, replyToId: raw.replyToId ?? currentItem.replyToId };
               return { ...current, [chatId]: next };
             }
             const optimisticIndex = raw.isMine && eventSource !== "openchat"
@@ -1912,8 +1915,8 @@ function MainApp() {
                  officialClientUrl: raw.officialClientUrl,
                  isOfficialAccount: raw.isOfficialAccount,
                  reactions: raw.reactions,
-                replyTo: raw.replyTo ?? (raw.replyToId ? { id: raw.replyToId, text: "ข้อความ" } : undefined),
-                replyToId: raw.replyToId,
+                replyTo: raw.replyTo ?? next[optimisticIndex].replyTo,
+                replyToId: raw.replyToId ?? next[optimisticIndex].replyToId,
                 unsent: raw.unsent,
                 edited: raw.edited ?? next[optimisticIndex].edited,
                 updatedTime: raw.updatedTime ?? next[optimisticIndex].updatedTime,
@@ -2683,7 +2686,7 @@ function MainApp() {
            postNotification: item.postNotification,
            call: item.call,
            reactions: item.reactions,
-          replyTo: item.replyTo ?? (item.replyToId ? { id: item.replyToId, text: "ข้อความ" } : undefined),
+          replyTo: item.replyTo,
           replyToId: item.replyToId,
           unsent: item.unsent,
           status: item.status ?? "sent",
@@ -3569,7 +3572,7 @@ function MainApp() {
     if (message.unsent) return;
     setReplyTarget({
       id: message.id,
-      text: message.text || (message.contentType ? mediaLabel(message.contentType, message.filename ?? "") : "ข้อความ"),
+      text: quotePreview(message),
       author: message.author,
       ...(message.senderName ? { senderName: message.senderName } : {}),
     });
@@ -5718,6 +5721,7 @@ function Conversation({
     return 0;
   }, [chat.unread, messages]);
 
+  const originalMessages = useMemo(() => new Map(messages?.map(item => [item.id, item])), [messages]);
   // oxlint-disable-next-line react/incompatible-library -- virtualization is intentional here; React Compiler may skip this component.
   const messageVirtualizer = useVirtualizer({
     count: messages?.length ?? 0,
@@ -5900,9 +5904,10 @@ function Conversation({
     void onLoadOlder(messages[0]!)
       .then((result) => {
         replyJumpLoadingRef.current = false;
-        if (result.added > 0 && result.hasMore) {
+        if (result.added > 0) {
+          // Check the newly rendered messages even when this was the last page.
           setPendingReplyJump((current) => current && current.id === pendingReplyJump.id
-            ? { ...current, attempts: current.attempts + 1 }
+            ? { ...current, attempts: result.hasMore ? current.attempts + 1 : 6 }
             : current);
           return;
         }
@@ -6716,6 +6721,12 @@ function Conversation({
             {messageVirtualizer.getVirtualItems().map((virtualItem) => {
               const index = virtualItem.index;
               const message = messages[index];
+              const replyId = message.replyToId || message.replyTo?.id;
+              const original = replyId ? originalMessages.get(replyId) : undefined;
+              const quote = original ? {
+                author: original.author, senderName: original.senderName,
+                text: quotePreview(original),
+              } : message.replyTo;
               const showMessageText = hasUserVisibleMessageText(message);
               const isSystemEvent = Number(message.contentType ?? 0) === 18 && !message.rich;
               const systemActorMid = isSystemEvent ? String(message.senderId ?? "") : "";
@@ -6760,27 +6771,16 @@ function Conversation({
                       else messageActionAnchorRefs.current.delete(message.id);
                     }}
                   >
-                    {message.replyTo ? (
-                      <div
-                        className={`reply-reference${message.replyTo.id || message.replyToId ? " is-clickable" : ""}`}
-                        role={message.replyTo.id || message.replyToId ? "button" : undefined}
-                        tabIndex={message.replyTo.id || message.replyToId ? 0 : undefined}
-                        title={message.replyTo.id || message.replyToId ? t("ไปยังข้อความต้นฉบับ") : undefined}
-                        onClick={() => requestReplyJump(message.replyTo?.id || message.replyToId)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            requestReplyJump(message.replyTo?.id || message.replyToId);
-                          }
-                        }}
-                      >
-                        <Reply size={14} />
-                        <div>
-                          <strong>{message.replyTo.author === "me" ? t("คุณ") : message.replyTo.senderName || t("ข้อความที่ตอบกลับ")}</strong>
-                          <span>{td(message.replyTo.text || "ข้อความ")}</span>
-                        </div>
-                      </div>
-                    ) : null}
+                    {replyId && !message.unsent && !original?.unsent && (
+                      <button type="button" className="reply-reference"
+                        title={t("ไปยังข้อความต้นฉบับ")} onClick={() => requestReplyJump(replyId)}>
+                        <Reply size={15} />
+                        <span>
+                          <strong>{quote?.author === "me" ? t("คุณ") : quote?.senderName || (quote?.author === "them" && chat.kind === "dm" ? chat.name : t("ข้อความที่ตอบกลับ"))}</strong>
+                          <span dir="auto">{quote?.text ? td(quote.text) : t("โหลดข้อความต้นฉบับ")}</span>
+                        </span>
+                      </button>
+                    )}
                     {message.forwarded ? <span className="message-forwarded-label">{t("ส่งต่อ")}</span> : null}
                     {message.unsent ? (
                       message.author==="me"?<div className="bubble bubble-unsent"><Undo2 size={14} /><span>{t("ยกเลิกข้อความแล้ว")}</span></div>:<HistoryInline key={chat.id+message.id} chatId={chat.id} id={message.id} onView={guardHistory}/>

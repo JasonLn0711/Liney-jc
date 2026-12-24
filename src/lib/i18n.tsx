@@ -1253,6 +1253,7 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
   "ปิดแจ้งเตือน": "Mute",
   "เปิดแจ้งเตือน": "Unmute",
   "ปิดแจ้งเตือนอยู่": "Muted",
+  "โหลดข้อความต้นฉบับ": "Load original message",
   "ไปยังข้อความต้นฉบับ": "Jump to original message",
   "ไม่พบข้อความต้นฉบับ — อาจถูกลบหรืออยู่นอกประวัติที่โหลดไว้": "Original message not found — it may have been unsent or is outside the loaded history.",
   "LINE Emoji พื้นฐาน": "Basic LINE Emoji",
@@ -2487,6 +2488,7 @@ const ZH_TW_TRANSLATIONS: Record<string, string> = {
   "ปิดแจ้งเตือน": "靜音",
   "เปิดแจ้งเตือน": "取消靜音",
   "ปิดแจ้งเตือนอยู่": "已靜音",
+  "โหลดข้อความต้นฉบับ": "載入原始訊息",
   "ไปยังข้อความต้นฉบับ": "跳至原始訊息",
   "ไม่พบข้อความต้นฉบับ — อาจถูกลบหรืออยู่นอกประวัติที่โหลดไว้": "找不到原始訊息 — 可能已被收回，或不在已載入的歷史紀錄中。",
 };

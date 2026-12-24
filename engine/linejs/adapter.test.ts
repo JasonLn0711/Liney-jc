@@ -830,6 +830,9 @@ describe("LineJsAdapter reply relations", () => {
     expect(replyTargetMessageId({ message: { relatedMessageId: "square-1", messageRelationType: "REPLY" } })).toBe("square-1");
     expect(replyTargetMessageId({ relatedMessageId: "forwarded", messageRelationType: 0 })).toBeUndefined();
     expect(replyTargetMessageId({ relatedMessageId: "automatic", messageRelationType: "AUTO_REPLY" })).toBeUndefined();
+    expect(replyTargetMessageId({ relatedMessageId: "123", messageRelationType: "3" })).toBe("123");
+    expect(replyTargetMessageId({ relatedMessageId: "123", contentMetadata: { message_relation_type_code: "reply" } })).toBe("123");
+    expect(replyTargetMessageId({ relatedMessageId: "123", messageRelationType: 3, contentMetadata: { message_relation_type_code: "forward" } })).toBeUndefined();
     expect(replyTargetMessageId({ relatedMessageId: "legacy-without-type" })).toBeUndefined();
   });
 });

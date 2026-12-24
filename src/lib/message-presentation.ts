@@ -1,3 +1,7 @@
+export function quotePreview(message: MessagePreviewLike & { filename?: string }) {
+  return message.filename || liveMessagePreview(message.contentType === 1 ? { contentType: 1 } : message);
+}
+
 export type MessagePreviewLike = {
   text?: unknown;
   contentType?: unknown;

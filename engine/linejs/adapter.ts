@@ -783,8 +783,9 @@ export function replyTargetMessageId(value: unknown): string | undefined {
   const nested = wrapper.message && typeof wrapper.message === "object"
     ? wrapper.message as Record<string, unknown>
     : wrapper;
-  const relation = nested.messageRelationType;
-  if (relation !== 3 && String(relation ?? "").trim().toUpperCase() !== "REPLY") return undefined;
+  const metadata = nested.contentMetadata as Record<string, unknown> | undefined;
+  const relation = String(nested.messageRelationType ?? metadata?.message_relation_type_code ?? "").trim().toUpperCase();
+  if ((relation !== "3" && relation !== "REPLY") || isForwardedMessage(nested)) return undefined;
   const id = String(nested.relatedMessageId ?? "").trim();
   return id || undefined;
 }

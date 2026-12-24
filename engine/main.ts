@@ -633,7 +633,7 @@ function getSyncCoordinator(): SyncCoordinator {
     fetchTalk: fetchTalkMessagesWithFallback,
     fetchOpen: fetchOpenChatMessagesNormalized,
     persist: persistNormalizedMessages,
-    isHidden: (chatId, isSquare, messageId, kind) => database.isMessageHidden(ACCOUNT_ID, chatId, kind as any, messageId),
+    isHidden: (chatId, isSquare, messageId) => database.isMessageHidden(ACCOUNT_ID, chatId, chatKindFor(chatId, isSquare), messageId),
     isLiveOverlay: (cacheKey) => liveMessageOverlayKeys.has(cacheKey),
     warmImage: (id, square) => getImagePreviewDataUrl(id, square).then(() => undefined),
     getPreSynced: () => ({ chats: preSyncedChats, friends: preSyncedFriends, openChats: preSyncedOpenChats, messages: preSyncedMessages }),
@@ -3245,6 +3245,7 @@ async function fetchOpenChatMessagesNormalized(chatId: string, limit: number): P
     }
     return {
       ...item,
+      chatId, kind: "openchat",
       senderId: sender?.id ?? item.from,
       senderName: sender?.name ?? item.senderName ?? "",
       senderAvatarUrl: sender?.avatarUrl ?? "",
@@ -3445,6 +3446,7 @@ async function fetchTalkMessagesNormalized(
     const text = Number(item.contentType) === 18 ? chatEventPreview(item.raw) : item.text;
     return {
       ...item,
+      chatId, kind: chatKindFor(chatId, false),
       text,
       senderId: sender?.id ?? item.from,
       senderName: sender?.name ?? "",
@@ -3611,7 +3613,7 @@ async function loadSquareMessagesBefore(
       || String(left.id).localeCompare(String(right.id))
     ))
     .slice(-safeLimit);
-  return { messages: merged, hasMore: (hasMore || byId.size > safeLimit) && merged.length > 0 };
+  return { messages: decorateReplyReferences(merged, chatId, true), hasMore: (hasMore || byId.size > safeLimit) && merged.length > 0 };
 }
 
 async function loadTalkMessagesBefore(
@@ -3720,23 +3722,29 @@ function chatKindFor(chatId: string, openchat: boolean): "dm" | "group" | "openc
     : chatId.startsWith("u") ? "dm" : "group";
 }
 
-function decorateReplyReferences(messages: any[]): any[] {
-  const byId = new Map<string, any>(messages.map((message) => [String(message?.id ?? ""), message]));
-  return messages.map((message) => {
-    const replyId = String(message?.replyToId ?? "").trim();
-    if (!replyId) return message;
-    const chatId = String(message?.chatId ?? "").trim();
-    const target = byId.get(replyId) ?? (chatId ? database.getMessage(ACCOUNT_ID, chatId, replyId) : null);
-    const selfMid = client ? midString(LineJsAdapter.profileMid(client)) : "";
-    const correctedTarget = target && target.kind !== "openchat"
-      ? reconcileTalkOwnership(target, selfMid) : target;
+function decorateReplyReferences(messages: any[], room = "", square = false): any[] {
+  const byId = new Map(messages.map(message => [String(message.id), message]));
+  const selfMid = client ? midString(LineJsAdapter.profileMid(client)) : "";
+  return messages.map(message => {
+    const id = String(message.replyToId ?? "").trim();
+    if (!id || message.unsent) return message;
+    const chatId = room || message.chatId;
+    const kind = square ? "openchat" : message.kind ?? chatKindFor(chatId, false);
+    const inPage = byId.get(id);
+    const target = inPage
+      ? !database.isMessageHidden(ACCOUNT_ID, chatId, kind, id) && inPage
+      : database.getMessage(ACCOUNT_ID, chatId, id);
+    if (!target || target.unsent || String(target.raw?.contentMetadata?.UNSENT).toLowerCase() === "true") {
+      return { ...message, replyTo: { id } };
+    }
+    const original = kind === "openchat" ? target : reconcileTalkOwnership(target, selfMid);
     return {
       ...message,
       replyTo: {
-        id: replyId,
-        text: String(correctedTarget?.text ?? "ข้อความ"),
-        author: correctedTarget?.isMine ? "me" : "them",
-        ...(target?.senderName ? { senderName: target.senderName } : {}),
+        id,
+        text: (original.filename || compactPreview(original.text, original.contentType, original.raw)).slice(0, 320),
+        author: original.isMine ? "me" : "them",
+        senderName: original.senderName || undefined,
       },
     };
   });
@@ -3800,6 +3808,8 @@ function mergeHistorySnapshots(previous: any[], fresh: any[]): any[] {
       call: message?.call ?? existing?.call,
       stickerUrl: message?.stickerUrl ?? existing?.stickerUrl,
       reactions: message?.reactions ?? existing?.reactions,
+      replyTo: message?.replyTo ?? existing?.replyTo,
+      replyToId: message?.replyToId ?? existing?.replyToId,
     });
   }
   return [...byId.values()].sort((left, right) =>
@@ -4467,7 +4477,7 @@ async function handleTalkMessage(next: LineClient, message: any, rawOverride?: a
   // needed by the renderer (SQLite keeps it for media recovery). Sending it
   // over JSONL used to be able to throw after persistence, making the message
   // appear to vanish from the live UI.
-  const wireMessage = { ...normalized };
+  const [wireMessage] = decorateReplyReferences([{ ...normalized, chatId: canonicalTalkIdentityMid(chatId), kind }]);
   delete (wireMessage as { raw?: unknown }).raw;
   emit({
     type: eventKind !== "message" ? "event.message.updated" : "event.message",
@@ -4539,7 +4549,7 @@ async function handleSquareMessage(
   try { persistLiveMessage(to, "openchat", normalized, localId); } catch (error) {
     emit({ type: "event.message.persistence_error", source: "openchat", error: errorInfo(error).message });
   }
-  const wireMessage = { ...normalized };
+  const [wireMessage] = decorateReplyReferences([{ ...normalized, kind: "openchat" }]);
   delete (wireMessage as { raw?: unknown }).raw;
   emit({
     type: "event.message",

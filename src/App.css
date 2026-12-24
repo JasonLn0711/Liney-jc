@@ -283,7 +283,7 @@ button { border: 0; background: none; cursor: pointer; }
 .call-history-copy span { color: var(--muted); font-size: 10px; }
 .call-history-canceled, .call-history-rejected, .call-history-no-response { border-color: color-mix(in srgb, var(--muted) 32%, var(--border)); background: var(--panel-2); }
 .call-history-canceled .call-history-icon, .call-history-rejected .call-history-icon, .call-history-no-response .call-history-icon { color: var(--muted); }
-.message-meta { min-height: 18px; margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--subtle); font-size: 9px; }
+.message-meta { max-width: 100%; min-height: 18px; margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--subtle); font-size: 9px; }
 .message-action-anchor { position: relative; display: flex; flex-direction: column; align-items: inherit; max-width: 100%; }
 .copy-drag, .copy-drag * { user-select: none; cursor: ns-resize; }
 .copy-drag .message-tools { visibility: hidden; }
@@ -360,14 +360,20 @@ button { border: 0; background: none; cursor: pointer; }
 .reaction-choice[aria-pressed="true"] { background: var(--green-soft); }
 .reaction-choice:first-child { grid-column: 1 / -1; order: 1; flex-direction: row; }
 .message-action-back { justify-content: center; margin-top: 3px; color: var(--muted) !important; border-top: 1px solid var(--border); border-radius: 0 !important; }
-.reply-reference { width: min(100%, 340px); margin-bottom: 5px; padding: 7px 9px; display: flex; align-items: flex-start; gap: 7px; border-left: 2px solid var(--green); border-radius: 8px; color: var(--muted); background: var(--panel-3); font-size: 10px; }
-.reply-reference.is-clickable { cursor: pointer; transition: background-color .15s ease; }
-.reply-reference.is-clickable:hover { background: color-mix(in srgb, var(--green) 12%, var(--panel-3)); }
-.reply-reference.is-clickable:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
-.reply-reference > svg { flex: 0 0 auto; margin-top: 1px; color: var(--green); }
-.reply-reference > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.reply-reference strong, .reply-reference span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.reply-reference strong { color: var(--text); font-size: 10px; }
+.reply-reference {
+  display: flex; align-items: flex-start; gap: 7px; text-align: start; cursor: pointer;
+  width: fit-content; max-width: min(100%, 340px); margin-bottom: 4px; padding: 7px 10px;
+  border-inline-start: 3px solid var(--green); border-radius: 8px;
+  color: color-mix(in srgb, var(--text) 45%, var(--muted)); background: color-mix(in srgb, var(--green) 6%, var(--panel));
+  font-size: 12px; line-height: 1.4; transition: background-color .15s ease;
+}
+.reply-reference:hover { background: var(--green-soft); }
+.reply-reference:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.reply-reference > svg { flex: none; margin-top: 1px; color: var(--green-strong); }
+.reply-reference > span { min-width: 0; display: grid; gap: 2px; }
+.reply-reference strong { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-reference span span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+
 .bubble-unsent { display: flex; align-items: center; gap: 7px; color: var(--muted); font-style: italic; background: var(--panel-3) !important; border-style: dashed; }
 .reaction-pill { padding: 2px 7px; border-radius: 99px; background: var(--panel); border: 1px solid var(--border); color: var(--muted); font-size: 13px; box-shadow: 0 2px 6px rgba(30,40,50,.04); cursor: pointer; }
 .reaction-pill:hover, .reaction-pill.active { color: var(--text); border-color: color-mix(in srgb, var(--green) 52%, var(--border)); background: var(--green-soft); }
