@@ -2,6 +2,14 @@
 
 Find your version under **Settings → About**. Each entry pairs the original feature description with the date, package number and engineering summary from the [build ledger](../electron/jc-releases.json). Dates refer to local builds. [Update availability](UPDATE_FEED.md) depends on the release channel.
 
+<a id="jc-1161"></a>
+
+## v1.16.1 · [Copy long selections](../README.md#copy-messages)
+
+2026-12-24 · `1.3.25-jc.21` · [Local Preview](UPDATE_FEED.md#local-jc-1161)
+
+A long drag could leave messages highlighted in green but fail to copy on release. Liney JC now starts the clipboard request when selection begins and supplies the text on release. Press **Esc** to cancel. [Cause and regression tests](JC-AUTOMATION.md#long-drag)
+
 <a id="jc-116"></a>
 
 ## v1.16.0 · [Copy images and video files](../README.md#media-copy)

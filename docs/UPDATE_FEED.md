@@ -8,6 +8,12 @@ Automatic downloads and the Save As dialog now use `liney-jc-downloads` inside t
 
 This change follows v1.14.2. See the [folder selection logic](../electron/download-paths.mjs) and [path tests](../electron/download-paths.test.ts).
 
+<a id="local-jc-1161"></a>
+
+## v1.16.1 local Preview
+
+Ubuntu amd64 build `1.3.25-jc.21` fixes [copying after a long drag](JC-AUTOMATION.md#long-drag). The [upgrade check](../scripts/jc-upgrade-check.py) preserved drafts through jc.20 → jc.21 → jc.20 → jc.21 in a disposable profile. The [downloadable Preview](#v1141-preview) remains v1.14.2. This patch has no public DEB or signed feed entry.
+
 <a id="local-jc-116"></a>
 
 ## v1.16.0 local Preview

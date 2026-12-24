@@ -4,7 +4,9 @@
 
 An unofficial LINE desktop client for Ubuntu. Preview messages before marking them read, find saved originals after a recall, and review replies drafted by a local agent.
 
-**Local Preview** [v1.16.0](#media-copy)　·　**Download** [v1.14.2](https://github.com/JasonLn0711/Liney-jc/releases/tag/v1.3.25-jc.18)　·　**Stable** v1.4.0　·　[Copy messages](#copy-messages)　·　[Version history](#jc-versions)　·　[Setup](#setup)
+**Local Preview** [v1.16.1](#copy-messages)　·　**Download** [v1.14.2](https://github.com/JasonLn0711/Liney-jc/releases/tag/v1.3.25-jc.18)　·　**Stable** v1.4.0　·　[Images and videos](#media-copy)　·　[Version history](#jc-versions)　·　[Setup](#setup)
+
+**Fixed in v1.16.1** · When you [drag across messages](#copy-messages), releasing the mouse now copies the selection even after a long scroll.
 
 <a id="media-copy"></a>
 
@@ -78,11 +80,11 @@ Select the **gray eye** beside a chat. You can copy text, enlarge a photo or pla
 
 ![The Copy icon is between Forward and More on the message toolbar.](docs/images/jc-copy-one.png)
 
-**Several messages.** Hold the left mouse button on the first message until it turns green. Drag to the last message and release. Pause near the top or bottom to scroll. Press **Esc** to cancel.
+**Several messages.** Hold the left mouse button on the first message until it turns green (about 0.35 seconds). Drag up or down, pausing near either edge to scroll. Release on the last message and wait for **Copied** and the message count. Press **Esc** before releasing to keep your clipboard unchanged.
 
 <img src="docs/images/jc-copy-range.png" width="680" alt="Four messages highlighted in green. The banner shows how many messages will be copied on release.">
 
-The same four messages paste with local timestamps and sender names.
+These four messages paste in chat order with local timestamps and sender names, even when you drag upward.
 
 ```text
 [2026-12-16 14:08] Avery: Is Friday still good for you?
@@ -97,10 +99,11 @@ The same four messages paste with local timestamps and sender names.
 
 ## JC versions
 
-Find your version in **Settings → About**. [Browse all 20 builds with dates, package numbers and detailed notes](docs/JC-VERSIONS.md).
+Find your version in **Settings → About**. [Browse all 21 builds with dates, package numbers and detailed notes](docs/JC-VERSIONS.md).
 
 | Version | Feature | What changed for you |
 | --- | --- | --- |
+| **v1.16.1** | [Copy long selections](docs/JC-VERSIONS.md#jc-1161) | Release to copy even when a drag lasts over five seconds. Local Preview. |
 | **v1.16.0** | [Copy preview media](docs/JC-VERSIONS.md#jc-116) | Copy a PNG image or paste a whole video file. Local Preview. |
 | **v1.15.0** | [Frequent chats and replies](docs/JC-VERSIONS.md#jc-115) | Open up to four chats, follow quoted originals and see reaction counts. |
 | **v1.14.2** | [OpenChat delivery](docs/JC-VERSIONS.md#v1142--openchat-delivery) | Keep confirmed sends together and show available read counts. |
